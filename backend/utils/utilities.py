@@ -17,19 +17,33 @@ _llm=langchain_ollama.ChatOllama(model=Config.MODEL_NAME,
                                   base_url=Config.BASE_URL,)
 
 
-@functools.lru_cache(maxsize=128)
-def run_llm(prompt:str)->str:
-    """
-    Call Ollama via LangChain ChatOllama. Returns raw text response.
-    """
+class ModelUnavailable(RuntimeError):
+    """The model request failed or returned an empty response."""
+
+
+def _invoke_model(prompt: str) -> str:
     try:
-        response=_llm.invoke(prompt)
-        logger.info("llm call success")
-        return response.content if response else "" #type:ignore
-    except Exception:
-        logger.exception("llm call failed")
+        response = _llm.invoke(prompt)
+    except Exception as exc:
+        logger.exception("llm_call_failed")
+        raise ModelUnavailable("The language model did not respond.") from exc
+    if not response or not isinstance(response.content, str) or not response.content.strip():
+        raise ModelUnavailable("The language model returned an empty response.")
+    return response.content
+
+
+_cached_model = functools.lru_cache(maxsize=128)(_invoke_model)
+
+
+def run_llm(prompt: str, *, required: bool = False, cache: bool = True) -> str:
+    invoke = _cached_model if cache else _invoke_model
+    try:
+        return invoke(prompt)
+    except ModelUnavailable:
+        if required:
+            raise
         return ""
-run_llm("capital of france?")
+
 
 def extract_json(text:str)->Optional[dict|list]:
     """

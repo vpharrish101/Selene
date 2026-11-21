@@ -26,18 +26,17 @@ def generate_answer(question:str,
         )
 
     # Format evidence for prompt
-    evidence_text=_format_evidence_for_prompt(evidence)
+    context = evidence[:15]
+    evidence_text = _format_evidence_for_prompt(context)
     prompt=Prompts.ANSWER.format(evidence=evidence_text, question=question)
 
-    raw_answer=run_llm(prompt)
-    if not raw_answer:
-        raw_answer="Failed to generate answer. The LLM did not respond."
+    raw_answer = run_llm(prompt, required=True)
 
     # Extract confidence from answer
     confidence=_extract_confidence(raw_answer)
 
     # Build citations
-    citations=_build_citations(evidence)
+    citations=_build_citations(context)
 
     elapsed=time.time()-t0
     logger.info("answer_generated", 
@@ -49,7 +48,7 @@ def generate_answer(question:str,
         answer=raw_answer.strip(),
         confidence=confidence,
         citations=citations,
-        evidence=evidence[:10],
+        evidence=context,
         )
 
 
@@ -71,7 +70,7 @@ def _format_evidence_for_prompt(evidence:list[RetrievedEvidence])->str:
     Format evidence list for LLM prompt.
     """
     lines=[]
-    for i, ev in enumerate(evidence[:15],1):
+    for i, ev in enumerate(evidence, 1):
         src=ev.source_type.upper()
         sid=ev.source_id[:12] if ev.source_id else "?"
         lines.append(f"[{i}] ({src}:{sid}) {ev.content[:500]}")
@@ -84,19 +83,20 @@ def _build_citations(evidence:list[RetrievedEvidence])->list[dict]:
     """
     citations=[]
     seen=set()
-    for ev in evidence:
-        key=(ev.source_type, ev.source_id)
+    for reference, ev in enumerate(evidence, 1):
+        key = (ev.source_type, ev.source_id or (ev.doc_id, ev.content))
         if key in seen:
             continue
         seen.add(key)
         citations.append({
+            "reference": reference,
             "source_type": ev.source_type,
             "source_id": ev.source_id,
             "doc_id": ev.doc_id,
             "score": round(ev.score, 4),
             "content_preview": ev.content[:100],
         })
-    return citations[:10]
+    return citations
 
 
 def _extract_confidence(answer:str)->float:

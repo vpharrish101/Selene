@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 from fastapi import HTTPException,Request,APIRouter,Depends
-from backend.utils.pydantic_models import StatsResponse,UnifiedDocument
-from backend.utils.extraction import simple_chunk
+from backend.utils.pydantic_models import StatsResponse
 
 
 
@@ -12,34 +11,22 @@ def _get_storage(request: Request):
 router=APIRouter()
 
 @router.post("/reindex")
-async def reindex(storage=Depends(_get_storage)):
-    """
-    Reindex all documents in the vector store from metadata.
-    """
+def reindex(storage=Depends(_get_storage)):
+    """Replace the vector collection after rebuilding it from stored chunks."""
     if not storage:
-        raise HTTPException(status_code=503,detail="Storage not initialized")
+        raise HTTPException(status_code=503, detail="Storage not initialized")
 
-    docs=storage.metadata.get_all_documents()
-    storage.vectors.clear()
-    total_chunks=0
-
-    for doc_data in docs:
-        doc=UnifiedDocument(**doc_data)
-        chunks=simple_chunk(doc.body, 
-                            doc.doc_id,
-                            metadata={
-                                "doc_type": doc.doc_type, 
-                                "title": doc.title
-                                },
-                            )
-        storage.vectors.add_chunks(chunks)
-        total_chunks+=len(chunks)
+    with storage.write_lock:
+        storage.recover_pending_ingest()
+        total_docs = storage.metadata.count_documents()
+        storage.vectors.rebuild(storage.metadata.iter_chunk_batches())
+        total_chunks = storage.vectors.count()
 
     return {
-            "status": "ok", 
-            "documents_reindexed": len(docs),
-            "chunks_indexed": total_chunks
-            }
+        "status": "ok",
+        "documents_reindexed": total_docs,
+        "chunks_indexed": total_chunks,
+    }
 
 
 @router.get("/stats",response_model=StatsResponse)

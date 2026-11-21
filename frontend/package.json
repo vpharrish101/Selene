@@ -12,11 +12,10 @@
   "dependencies": {
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "force-graph": "^1.51.2",
     "framer-motion": "^12.38.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
-    "react-force-graph": "^1.48.2",
-    "react-force-graph-2d": "^1.29.1",
     "tailwind-merge": "^3.5.0"
   },
   "devDependencies": {

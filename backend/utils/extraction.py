@@ -117,7 +117,7 @@ def chunk_text(doc: UnifiedDocument,doc_id:str)->List[TextChunk]:
                     doc_id=doc_id,
                     text=part,
                     chunk_index=idx,
-                    metadata={**doc.metadata,**(extra_meta or {})}
+                    metadata={**({"title": doc.title} if doc.title else {}), **doc.metadata, **(extra_meta or {})}
                 )
             )
             idx+=1

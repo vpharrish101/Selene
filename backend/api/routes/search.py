@@ -30,7 +30,7 @@ async def search(
             asyncio.to_thread(retrieve_vector, q, storage, limit, "semantic"),
             asyncio.to_thread(retrieve_vector, q, storage, limit, "lexical")
         )
-        results=merge_evidence(graph_results,semantic+lexical,max_results=limit)
+        results=merge_evidence(graph_results, semantic, max_results=limit, lexical_results=lexical)
     elif mode=="lexical":
         results = await asyncio.to_thread(retrieve_vector, q, storage, limit, "lexical")
     else:

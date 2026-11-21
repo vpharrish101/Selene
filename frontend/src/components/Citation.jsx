@@ -20,7 +20,7 @@ const TAG_STYLES = {
 
 export default function Citation({ citation, index }) {
   const [open, setOpen] = useState(false)
-  const type = citation.type?.toUpperCase() === 'GRAPH' ? 'GRAPH' : 'VECTOR'
+  const type = (citation.source_type || citation.type)?.toUpperCase() === 'GRAPH' ? 'GRAPH' : 'VECTOR'
   const style = TAG_STYLES[type]
   const offset = (index % 3) * 6
 
@@ -50,7 +50,7 @@ export default function Citation({ citation, index }) {
             </span>
             <span className="text-xs font-mono truncate max-w-[180px]"
               style={{ color: 'rgba(80,40,60,0.55)' }}>
-              {citation.source || citation.id || `ref-${index + 1}`}
+              {citation.source_id || citation.source || citation.id || `ref-${index + 1}`}
             </span>
           </div>
           <motion.span
@@ -70,7 +70,7 @@ export default function Citation({ citation, index }) {
             >
               <div className="mt-2 pt-2 text-[11px] leading-relaxed"
                 style={{ borderTop: `1px solid rgba(80,40,60,0.1)`, color: 'rgba(80,40,60,0.6)' }}>
-                {citation.snippet || citation.content || citation.text || 'No preview available.'}
+                {citation.content_preview || citation.snippet || citation.content || citation.text || 'No preview available.'}
               </div>
               {citation.score != null && (
                 <div className="mt-1.5 text-[10px] font-mono"

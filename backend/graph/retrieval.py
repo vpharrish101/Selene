@@ -1,4 +1,5 @@
 import time
+from collections.abc import Sequence
 
 from backend.infra.inference import StorageManager
 from backend.utils.pydantic_models import RetrievedEvidence
@@ -44,31 +45,30 @@ def retrieve_graph(question:str,
             # Get connections
             conns=storage.graph.get_connections(match.get("name",""))
             for conn in conns[:10]:
-                evidence.append(RetrievedEvidence(
-                    content=_format_edge_evidence(conn),
-                    source_type="graph",
-                    source_id=conn.get("edge_id",""),
-                    score=conn.get("confidence",0.6),
-                    metadata={"edge_type":conn.get("edge_type",""),
-                               "direction":conn.get("direction","")},))
+                name = match.get("name", "")
+                if conn.get("direction") == "in":
+                    origin, destination = conn.get("source_name", conn.get("source", "?")), name
+                else:
+                    origin, destination = name, conn.get("target_name", conn.get("target", "?"))
+                evidence.append(_relationship_evidence(storage, origin, destination, conn))
 
         # Multi-hop expansion for top match
         if matches:
             top_name=matches[0].get("name","")
             subgraph=storage.graph.multi_hop(top_name,max_hops=max_hops)
             for edge in subgraph.get("edges",[])[:max_results]:
-                ev=RetrievedEvidence(
-                    content=f"{edge.get('from','')} --[{edge.get('edge_type','')}]--> {edge.get('to','')}",
-                    source_type="graph",
-                    score=edge.get("confidence",0.5),
-                    metadata={"hop":"multi","edge_type":edge.get("edge_type","")},)
-                # Deduplicate
-                if ev.content not in [e.content for e in evidence]:
-                    evidence.append(ev)
+                evidence.append(_relationship_evidence(
+                    storage, edge.get("from", ""), edge.get("to", ""), edge,
+                    hop="multi",
+                ))
+
 
     elapsed=time.time()-t0
     logger.info("graph_retrieval_done",count=len(evidence),elapsed_ms=round(elapsed * 1000))
-    return evidence[:max_results]
+    unique = {}
+    for item in evidence:
+        unique.setdefault(_evidence_key(item), item)
+    return list(unique.values())[:max_results]
 
 
 def retrieve_vector(question:str,
@@ -102,51 +102,37 @@ def retrieve_vector(question:str,
 
 
 
-def merge_evidence(graph_results:list[RetrievedEvidence],
-                   vector_results:list[RetrievedEvidence],
-                   k:int=Config.RRF_K_PARAM,
-                   max_results:int=15)->list[RetrievedEvidence]:
-    """
-    Merge graph and vector results using Reciprocal Rank Fusion (RRF).
-    """
-    t0=time.time()
+def _evidence_key(evidence: RetrievedEvidence) -> tuple:
+    if evidence.source_id:
+        return evidence.source_type, evidence.source_id
+    return evidence.source_type, evidence.doc_id, evidence.content
 
-    # Build RRF scores
-    scores:dict[str,float]={}
-    items:dict[str,RetrievedEvidence]={}
 
-    for rank,ev in enumerate(graph_results):
-        content_key=ev.content[:200]  
-        scores[content_key]=scores.get(content_key,0)+1.0/(k+rank+1)
-        if content_key not in items:
-            items[content_key]=ev
+def merge_evidence(
+    graph_results: list[RetrievedEvidence],
+    vector_results: list[RetrievedEvidence],
+    k: int = Config.RRF_K_PARAM,
+    max_results: int = 15,
+    *,
+    lexical_results: Sequence[RetrievedEvidence] = (),
+) -> list[RetrievedEvidence]:
+    """Fuse independent rankings using stable evidence identity."""
+    scores: dict[tuple, float] = {}
+    items: dict[tuple, RetrievedEvidence] = {}
+    for ranking in (graph_results, vector_results, lexical_results):
+        seen = set()
+        for rank, evidence in enumerate(ranking, start=1):
+            key = _evidence_key(evidence)
+            if key in seen:
+                continue
+            seen.add(key)
+            scores[key] = scores.get(key, 0.0) + 1 / (k + rank)
+            items.setdefault(key, evidence)
 
-    for rank,ev in enumerate(vector_results):
-        content_key=ev.content[:200]
-        scores[content_key]=scores.get(content_key,0)+1.0/(k+rank+1)
-        if content_key not in items:
-            items[content_key]=ev
+    ranked = sorted(scores, key=scores.__getitem__, reverse=True)
+    return [items[key].model_copy(update={"score": scores[key]}) for key in ranked[:max_results]]
 
-    # Sort by RRF score
-    sorted_keys=sorted(scores.keys(),key=lambda x:scores[x],reverse=True)
-    merged=[]
-    for key in sorted_keys[:max_results]:
-        ev=items[key]
-        ev.score=scores[key]
-        merged.append(ev)
 
-    elapsed=time.time()-t0
-    logger.info("evidence_merged",
-                graph=len(graph_results),
-                vector=len(vector_results),
-                merged=len(merged),
-                elapsed_ms=round(elapsed*1000))
-    
-    return merged
-
-import functools
-
-@functools.lru_cache(maxsize=128)
 def _extract_query_entities(question:str)->list[str]:
     """
     Extract potential entity names from a question using LLM.
@@ -188,15 +174,31 @@ def _format_node_evidence(node:dict)->str:
     return " ".join(parts)
 
 
-def _format_edge_evidence(conn:dict)->str:
-    """
-    Format a graph edge as readable evidence.
-    """
-    direction=conn.get("direction","out")
-    edge_type=conn.get("edge_type","RELATED_TO")
-    if direction=="out":
-        return f"--[{edge_type}]--> {conn.get('target_name', conn.get('target', '?'))}"
-    else:
-        return f"{conn.get('source_name', conn.get('source', '?'))} --[{edge_type}]-->"
+def _relationship_evidence(
+    storage: StorageManager, source: str, target: str, edge: dict, **metadata
+) -> RetrievedEvidence:
+    edge_type = edge.get("edge_type", "RELATED_TO")
 
+    def endpoint(name: str) -> dict:
+        node = storage.graph.get_node(name) or {}
+        return {
+            "id": node.get("key", name.strip().lower()),
+            "name": node.get("name", name),
+            "type": node.get("node_type", "Unknown"),
+        }
 
+    return RetrievedEvidence(
+        content=f"{source} --[{edge_type}]--> {target}",
+        source_type="graph",
+        source_id=edge.get("edge_id"),
+        score=edge.get("confidence", 0.6),
+        metadata={
+            "edge_type": edge_type,
+            "source_entity": endpoint(source),
+            "target_entity": endpoint(target),
+            "source_chunk_ids": edge.get("source_chunk_ids", []),
+            "source_doc_ids": edge.get("source_doc_ids", []),
+            **({"direction": edge["direction"]} if "direction" in edge else {}),
+            **metadata,
+        },
+    )

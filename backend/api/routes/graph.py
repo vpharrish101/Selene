@@ -9,12 +9,13 @@ def _get_storage(request: Request):
 router=APIRouter()
 
 @router.get("/graph/data")
-async def get_full_graph(storage=Depends(_get_storage)):
-    """
-    Get the entire knowledge graph (nodes and links) for visualization.
-    """
+def get_full_graph(doc_id: list[str] | None = Query(default=None), storage=Depends(_get_storage)):
+    """Get the library graph or the relationships sourced from selected documents."""
     if not storage:
         raise HTTPException(status_code=503,detail="Storage not initialized")
+    if doc_id:
+        documents = set(doc_id)
+        return storage.graph.get_full_graph(documents, storage.metadata.get_chunk_ids_for_docs(documents))
     return storage.graph.get_full_graph()
 
 

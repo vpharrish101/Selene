@@ -1,5 +1,8 @@
+import process from 'node:process'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+
+const apiOrigin = process.env.SELENE_API_ORIGIN || 'http://localhost:8000'
 
 export default defineConfig({
   plugins: [react()],
@@ -11,14 +14,14 @@ export default defineConfig({
     host: '0.0.0.0',
     allowedHosts: true,
     proxy: {
-      '/query': 'http://localhost:8000',
-      '/ingest': 'http://localhost:8000',
-      '/search': 'http://localhost:8000',
-      '/graph': 'http://localhost:8000',
-      '/debug': 'http://localhost:8000',
-      '/stats': 'http://localhost:8000',
-      '/reindex': 'http://localhost:8000',
-      '/health': 'http://localhost:8000',
+      '/query': apiOrigin,
+      '/ingest': apiOrigin,
+      '/search': apiOrigin,
+      '/graph': apiOrigin,
+      '/debug': apiOrigin,
+      '/stats': apiOrigin,
+      '/reindex': apiOrigin,
+      '/health': apiOrigin,
     },
   },
 })

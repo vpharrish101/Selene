@@ -1,135 +1,115 @@
-import { useState, useCallback } from 'react'
-import { motion } from 'framer-motion'
-import GraphPanel from './panels/GraphPanel'
-import QueryPanel from './panels/QueryPanel'
-import SystemPanel from './panels/SystemPanel'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
+import Icon from './components/Icon'
+import Workbench from './panels/Workbench'
+import Atlas from './panels/Atlas'
+import Ingest from './panels/Ingest'
+import Diagnostics from './panels/Diagnostics'
+import LibraryStats from './panels/LibraryStats'
 
-const SPRING = { type: 'spring', stiffness: 120, damping: 20 }
+const tabs = [
+  ['ask', 'Ask'],
+  ['atlas', 'Graph atlas'],
+  ['ingest', 'Ingest'],
+]
 
-const PANEL_CFG = {
-  graph:  {
-    label: 'GRAPH',
-    color: '#e05820',
-    collapsed: 'linear-gradient(180deg, rgba(42,0,15,0.95) 0%, rgba(74,0,32,0.9) 100%)',
-    border: 'rgba(194,24,91,0.2)',
-  },
-  query:  {
-    label: 'QUERY',
-    color: '#00bcd4',
-    collapsed: 'linear-gradient(180deg, rgba(0,0,58,0.95) 0%, rgba(0,0,90,0.9) 100%)',
-    border: 'rgba(0,188,212,0.15)',
-  },
-  system: {
-    label: 'SYSTEM',
-    color: '#80cbc4',
-    collapsed: 'linear-gradient(180deg, rgba(232,207,192,0.96) 0%, rgba(240,217,200,0.92) 100%)',
-    border: 'none',
-  },
-}
-
-function CollapsedOverlay({ cfg }) {
-  return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="absolute inset-0 z-20 flex items-center justify-center"
-      style={{ background: cfg.collapsed, backdropFilter: 'blur(2px)' }}
-    >
-      {/* Ambient glow dot */}
-      <div className="absolute top-1/3"
-        style={{
-          width: 40, height: 40,
-          borderRadius: '50%',
-          background: `radial-gradient(circle, ${cfg.color}60 0%, transparent 70%)`,
-          filter: 'blur(8px)',
-        }}
-      />
-      <span
-        className="panel-label"
-        style={{ color: cfg.color, opacity: 0.7 }}
-      >
-        {cfg.label}
-      </span>
-    </motion.div>
-  )
-}
-
-function PanelShell({ id, active, onClick, children }) {
-  const cfg = PANEL_CFG[id]
-  const flexVal = active ? 18 : 1
-
-  return (
-    <motion.div
-      layout
-      animate={{ flex: flexVal }}
-      transition={SPRING}
-      onClick={!active ? onClick : undefined}
-      className="relative h-full overflow-hidden flex-shrink-0"
-      style={{
-        flex: flexVal,
-        cursor: active ? 'default' : 'pointer',
-        borderRight: id !== 'system' ? `1px solid ${cfg.border}` : 'none',
-        minWidth: 0,
-      }}
-    >
-      {/* Panel content — fades when inactive */}
-      <motion.div
-        className="absolute inset-0"
-        animate={{ opacity: active ? 1 : 0.15 }}
-        transition={{ duration: 0.3 }}
-      >
-        {children}
-      </motion.div>
-
-      {/* Collapsed overlay */}
-      {!active && <CollapsedOverlay cfg={cfg} />}
-    </motion.div>
-  )
+function readRoute() {
+  const [path, query = ''] = location.hash.slice(1).split('?')
+  const params = new URLSearchParams(query)
+  const page = ['atlas', 'ingest', 'diagnostics'].includes(path) ? path : 'ask'
+  return { page, ids: page === 'atlas' ? params.getAll('doc') : [], entity: page === 'atlas' ? params.get('entity') : null }
 }
 
 export default function App() {
-  const [active, setActive] = useState('query')
-  const [graphData, setGraphData] = useState(null)
-  const [queryHistory, setQueryHistory] = useState([])
+  const [route, setRoute] = useState(readRoute)
+  const [revision, setRevision] = useState(0)
+  const [stats, setStats] = useState(false)
+  const [menu, setMenu] = useState(false)
+  const activeTransition = useRef(null)
+  const sequence = useRef(0)
+  const currentPage = useRef(route.page)
+  const { page, ids, entity } = route
 
-  const handleQueryResult = useCallback((result) => {
-    if (result?.subgraph) setGraphData(result.subgraph)
+  const changeRoute = useCallback((next, animate) => {
+    const visit = ++sequence.current
+    activeTransition.current?.skipTransition()
+    const previous = currentPage.current
+    const atmospheric = (previous === 'ask' && next.page === 'atlas') || (previous === 'atlas' && next.page === 'ask')
+    currentPage.current = next.page
+    if (!animate || !atmospheric || !document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setRoute(next)
+      setMenu(false)
+      return
+    }
+
+    document.documentElement.dataset.sweep = next.page === 'atlas' ? 'in' : 'out'
+    const effect = document.startViewTransition(() => {
+      if (sequence.current !== visit) return
+      flushSync(() => {
+        setRoute(next)
+        setMenu(false)
+      })
+    })
+    activeTransition.current = effect
+    effect.finished.catch(() => {}).finally(() => {
+      if (activeTransition.current === effect) {
+        activeTransition.current = null
+        delete document.documentElement.dataset.sweep
+      }
+    })
   }, [])
 
-  return (
-    <div className="w-screen h-screen flex overflow-hidden" style={{ background: '#050010' }}>
+  useEffect(() => {
+    function historyChanged() { changeRoute(readRoute(), true) }
+    window.addEventListener('hashchange', historyChanged)
+    return () => window.removeEventListener('hashchange', historyChanged)
+  }, [changeRoute])
 
-      {/* Selene wordmark — centered, always visible */}
-      <div className="absolute top-0 left-0 right-0 flex items-center justify-center pt-2.5 z-50 pointer-events-none">
-        <div className="flex items-center gap-2">
-          <div className="w-px h-3 opacity-20" style={{ background: PANEL_CFG[active].color }} />
-          <span className="text-[10px] font-mono tracking-[0.4em] uppercase"
-            style={{ color: `${PANEL_CFG[active].color}80` }}>
-            selene
-          </span>
-          <div className="w-px h-3 opacity-20" style={{ background: PANEL_CFG[active].color }} />
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [page])
+
+  function go(destination, options = {}) {
+    const params = new URLSearchParams()
+    options.ids?.forEach(id => params.append('doc', id))
+    if (options.entity) params.set('entity', options.entity)
+    const target = '#' + destination + (params.size ? '?' + params : '')
+    if (target === location.hash) {
+      setMenu(false)
+      return
+    }
+    history.pushState(null, '', target)
+    changeRoute(readRoute(), true)
+  }
+
+  function link(event, destination) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    go(destination)
+  }
+
+  const atlasKey = JSON.stringify([ids, entity])
+  const onIndexed = () => setRevision(value => value + 1)
+  return <>
+    <header className="selene-header" data-page={page}>
+      <div className="workspace flex h-full items-center">
+        <a href="#ask" onClick={event => link(event, 'ask')} className="mr-5 border-r border-white/25 pr-5 text-lg font-semibold leading-6 tracking-tight">Selene</a>
+        <nav className="flex h-full items-center gap-1" aria-label="Main navigation">
+          {tabs.map(([id, title]) => <a href={`#${id}`} className="nav-link" aria-current={page === id ? 'page' : undefined} key={id} onClick={event => link(event, id)}>{title}</a>)}
+        </nav>
+        <div className="relative ml-auto flex items-center gap-1">
+          <button className="selene-button text-current hover:bg-current/10" aria-label="Library stats" onClick={() => { setStats(true); setMenu(false) }}><Icon name="stats"/><span className="hidden sm:inline">Library stats</span></button>
+          <button className="selene-button !px-2.5 text-current hover:bg-current/10" aria-label="More tools" aria-expanded={menu} onClick={() => setMenu(value => !value)}><Icon name="more"/></button>
+          {menu && <div className="absolute right-0 top-10 rounded border border-white/30 bg-black p-1 text-white">
+            <a className="selene-button hover:bg-white/10" href="#diagnostics" onClick={event => link(event, 'diagnostics')}><Icon name="code"/>Diagnostics</a>
+          </div>}
         </div>
       </div>
-
-      {/* LEFT — Knowledge Graph (Warm palette) */}
-      <PanelShell id="graph" active={active === 'graph'} onClick={() => setActive('graph')}>
-        <GraphPanel active={active === 'graph'} graphData={graphData} />
-      </PanelShell>
-
-      {/* CENTER — Query + Reasoning (Cold palette) */}
-      <PanelShell id="query" active={active === 'query'} onClick={() => setActive('query')}>
-        <QueryPanel
-          onQueryResult={handleQueryResult}
-          queryHistory={queryHistory}
-          setQueryHistory={setQueryHistory}
-        />
-      </PanelShell>
-
-      {/* RIGHT — Service Layer (Pastel palette) */}
-      <PanelShell id="system" active={active === 'system'} onClick={() => setActive('system')}>
-        <SystemPanel />
-      </PanelShell>
-    </div>
-  )
+    </header>
+    <div hidden={page !== 'ask'}><Workbench visible={page === 'ask'} openIngest={() => go('ingest')} openAtlas={options => go('atlas', options)}/></div>
+    <div hidden={page !== 'atlas'}><Atlas key={atlasKey} visible={page === 'atlas'} ids={ids} startEntity={entity} revision={revision} openIngest={() => go('ingest')} showLibrary={() => go('atlas')}/></div>
+    <div hidden={page !== 'ingest'}><Ingest onIndexed={onIndexed} openAtlas={options => go('atlas', options)}/></div>
+    {page === 'diagnostics' && <Diagnostics onIndexed={onIndexed}/>}
+    {stats && <LibraryStats revision={revision} close={() => setStats(false)}/>}
+  </>
 }

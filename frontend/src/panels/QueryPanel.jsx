@@ -40,8 +40,6 @@ function ConfidenceBar({ value }) {
 
 function MiniGraphCanvas({ entities }) {
   const containerRef = useRef(null)
-  const graphRef = useRef(null)
-
   useEffect(() => {
     const el = containerRef.current
     if (!el || !entities?.length) return
@@ -56,11 +54,13 @@ function MiniGraphCanvas({ entities }) {
       if (nodes[i + 1]) links.push({ source: nodes[i].id, target: nodes[i + 1].id })
     }
 
+    let fg
+    let cancelled = false
     const load = async () => {
       const { default: ForceGraph } = await import('force-graph')
-      if (!containerRef.current) return
+      if (cancelled) return
 
-      const fg = ForceGraph()(el)
+      fg = new ForceGraph(el)
         .width(el.clientWidth || 280)
         .height(el.clientHeight || 280)
         .backgroundColor('transparent')
@@ -99,17 +99,16 @@ function MiniGraphCanvas({ entities }) {
         .d3AlphaDecay(0.07)
         .d3VelocityDecay(0.4)
 
-      graphRef.current = fg
     }
 
     load()
 
     return () => {
-      if (graphRef.current) { try { graphRef.current._destructor?.() } catch {} }
-      if (el) el.innerHTML = ''
-      graphRef.current = null
+      cancelled = true
+      fg?._destructor()
+      el.replaceChildren()
     }
-  }, [entities?.join(',')])
+  }, [entities])
 
   return <div ref={containerRef} className="w-full h-full" />
 }
@@ -287,7 +286,9 @@ function QueryPanel({ onQueryResult, queryHistory, setQueryHistory }) {
                           style={{ background: 'rgba(77,182,172,0.12)', border: `1px solid ${P.border}` }}>
                           <span className="text-[8px] font-mono" style={{ color: P.accent }}>{i + 1}</span>
                         </div>
-                        <p className="text-xs leading-relaxed" style={{ color: P.textMid }}>{ev}</p>
+                        <p className="text-xs leading-relaxed" style={{ color: P.textMid }}>
+                          {typeof ev === 'string' ? ev : ev.content}
+                        </p>
                       </div>
                     ))}
                   </div>

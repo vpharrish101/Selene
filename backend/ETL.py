@@ -1,8 +1,7 @@
 import time
 
-from backend.utils.extraction import entity_resoln
 from backend.utils.logging import setup_logging,get_logger
-from backend.utils.utilities import run_llm,extract_json
+from backend.utils.utilities import ModelUnavailable, run_llm,extract_json
 from backend.utils.prompts import Prompts
 from backend.utils.pydantic_models import TextChunk,GraphNode,GraphEdge,ExtractedTriple,NodeType,EdgeType,ExtractedAction,UnifiedDocument,DocType,ExtractionResult
 from backend.config import Config
@@ -15,59 +14,64 @@ def ER_extract(chunk:TextChunk,
                retries:int=Config.ETL_RETRIES)->tuple[list[GraphNode],list[GraphEdge],list[ExtractedTriple]]:
     
     prompt=Prompts.ENTITY_EXTRACTION.format(text=chunk.text[:8000])
-    nodes:list[GraphNode]=[]
-    edges:list[GraphEdge]=[]
-    triples:list[ExtractedTriple]=[]
+    last_error = None
+    for attempt in range(retries + 1):
+        try:
+            raw = run_llm(prompt, required=True, cache=False)
+            parsed = extract_json(raw)
+            if not isinstance(parsed, dict) or not all(
+                isinstance(parsed.get(key), list) for key in ("entities", "relations")
+            ):
+                raise ValueError("Expected entities and relations lists")
+            return _parse_entities(parsed, chunk)
+        except (ModelUnavailable, TypeError, AttributeError, ValueError) as exc:
+            last_error = exc
+            logger.warning("extraction_failed", attempt=attempt + 1, chunk_id=chunk.chunk_id)
+    raise ModelUnavailable("Entity extraction failed after retrying.") from last_error
 
-    for tries in range(retries+1):
-        raw=run_llm(prompt)
-        if not raw: continue
-        parsed=extract_json(raw)
-        if not parsed or not isinstance(parsed,dict):
-            logger.warning("extraction_parse_failed",attempt=tries,chunk_id=chunk.chunk_id)
-            continue 
 
-        for entity in parsed.get("entities",[]):
-            if not isinstance(entity,dict) or "name" not in entity:
-                continue
-            nt=_map_node_type(entity.get("type","Topic"))
-            nodes.append(
-                GraphNode(
-                    name=entity["name"],
-                    node_type=nt,
-                    properties=entity.get("properties", {}),
-                    source_chunk_ids=[chunk.chunk_id],
-                    source_doc_ids=[chunk.doc_id],
-                    confidence=entity.get("confidence", Config.EXTRACTION_CONFIDENCE),
-                )
-            )
-        
-        for rel in parsed.get("relations",[]):
-            if not isinstance(rel,dict):
-                continue
-            if "subject" not in rel or "object" not in rel:
-                continue
-            et=_map_edge_type(rel.get("predicate","RELATED_TO"))
-            conf=float(rel.get("confidence",Config.EXTRACTION_CONFIDENCE))
-            edges.append(GraphEdge(
-                source=rel["subject"],
-                target=rel["object"],
-                edge_type=et,
+def _parse_entities(parsed: dict, chunk: TextChunk):
+    nodes: list[GraphNode] = []
+    edges: list[GraphEdge] = []
+    triples: list[ExtractedTriple] = []
+
+    for entity in parsed["entities"]:
+        if not isinstance(entity,dict) or "name" not in entity:
+            continue
+        nt=_map_node_type(entity.get("type","Topic"))
+        nodes.append(
+            GraphNode(
+                name=entity["name"],
+                node_type=nt,
+                properties=entity.get("properties", {}),
                 source_chunk_ids=[chunk.chunk_id],
-                confidence=conf,
-            ))
-            triples.append(ExtractedTriple(
-                subject=rel["subject"],
-                predicate=et.value,
-                object=rel["object"],
-                confidence=conf,
-                source_chunk_id=chunk.chunk_id,
-                source_doc_id=chunk.doc_id,
-            ))
-        logger.info("extraction_complete",chunk_id=chunk.chunk_id,entities=len(nodes),relations=len(edges))
-        if nodes or edges: 
-            break
-        
+                source_doc_ids=[chunk.doc_id],
+                confidence=entity.get("confidence", Config.EXTRACTION_CONFIDENCE),
+            )
+        )
+
+    for rel in parsed["relations"]:
+        if not isinstance(rel,dict):
+            continue
+        if "subject" not in rel or "object" not in rel:
+            continue
+        et=_map_edge_type(rel.get("predicate","RELATED_TO"))
+        conf=float(rel.get("confidence",Config.EXTRACTION_CONFIDENCE))
+        edges.append(GraphEdge(
+            source=rel["subject"],
+            target=rel["object"],
+            edge_type=et,
+            source_chunk_ids=[chunk.chunk_id],
+            confidence=conf,
+        ))
+        triples.append(ExtractedTriple(
+            subject=rel["subject"],
+            predicate=et.value,
+            object=rel["object"],
+            confidence=conf,
+            source_chunk_id=chunk.chunk_id,
+            source_doc_id=chunk.doc_id,
+        ))
     return nodes,edges,triples
 
 
@@ -76,13 +80,10 @@ def Action_extract(chunk:TextChunk)->list[ExtractedAction]:
     Extract action items and deadlines from chunk blobs.
     """
     prompt=Prompts.ACTION_EXTRACTION.format(text=chunk.text[:8000])
-    ans=run_llm(prompt)
-    if not ans:
-        logger.error("Action Extraction prompt returned none") 
-        return []
-    parsed=extract_json(ans)
-    if not parsed or not isinstance(parsed,dict):
-        return []
+    ans = run_llm(prompt, required=True, cache=False)
+    parsed = extract_json(ans)
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("actions"), list):
+        raise ModelUnavailable("The language model returned invalid action data.")
     actions=[]
     for act in parsed.get("actions",[]):
         if not isinstance(act,dict) or "action" not in act:
@@ -262,7 +263,7 @@ def ETL_main(doc:UnifiedDocument,
         triples.extend(s_triple)
         actions.extend(s_action)
 
-        for action in actions:
+        for action in s_action:
             if action.assignee:
                 nodes.append(GraphNode(
                     name=action.assignee,
@@ -301,7 +302,6 @@ def ETL_main(doc:UnifiedDocument,
                         source_chunk_ids=[chunk.chunk_id], 
                         confidence=0.9,
                     ))
-    dedup_nodes=entity_resoln(nodes)
     elapsed=time.time()-t0
     logger.info("Pipeline extracted", 
                 doc_id=doc.doc_id,

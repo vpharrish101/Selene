@@ -8,16 +8,16 @@ const ENDPOINTS = [
   {
     id: 'ingest', method: 'POST', path: '/ingest', label: 'Ingest Document',
     fields: [
-      { key: 'text', label: 'Document text', type: 'textarea', placeholder: 'Paste document content…' },
-      { key: 'source', label: 'Source name', type: 'text', placeholder: 'document.pdf' },
+      { key: 'body', label: 'Document text', type: 'textarea', placeholder: 'Paste document content…' },
+      { key: 'source_path', label: 'Source name', type: 'text', placeholder: 'document.pdf' },
     ],
     wide: true,
   },
   {
     id: 'query', method: 'POST', path: '/query', label: 'Query',
     fields: [
-      { key: 'query', label: 'Query', type: 'text', placeholder: 'Your question…' },
-      { key: 'top_k', label: 'Top K', type: 'number', placeholder: '5' },
+      { key: 'question', label: 'Query', type: 'text', placeholder: 'Your question…' },
+      { key: 'max_results', label: 'Top K', type: 'number', placeholder: '10' },
     ],
   },
   {
@@ -78,7 +78,8 @@ function ApiCard({ ep, index }) {
         }
       })
 
-      const data = await callApi(path, ep.method, Object.keys(body).length ? body : null, params)
+      const payload = ep.id === 'ingest' ? { doc_type: 'document', content: body } : body
+      const data = await callApi(path, ep.method, payload, params)
       setResult(data)
       setOpen(true)
     } catch (e) {

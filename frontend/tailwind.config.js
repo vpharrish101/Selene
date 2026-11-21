@@ -3,7 +3,13 @@ export default {
   content: ['./index.html', './src/**/*.{js,jsx}'],
   theme: {
     extend: {
+      fontFamily: {
+        interface: ['DM Sans', 'sans-serif'],
+      },
       colors: {
+        paper: '#f7f6f1', surface: '#fffefa', line: '#d8d7ce', ink: '#1b1c21', muted: '#565761',
+        lime: '#d6ff00', cobalt: '#2039cf', laser: '#244bff',
+        console: '#21132f', mint: '#67f7d5', coral: '#ff8dab',
         w: {
           50: '#fff0f3', 100: '#130008', 200: '#2a000f',
           300: '#4a0020', 400: '#7a1030', 500: '#c2185b',

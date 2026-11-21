@@ -91,7 +91,7 @@ QUESTION: {question}
 
 Rules:
 - Answer based ONLY on the evidence provided
-- Cite specific evidence items by their source (e.g., [Graph: entity_name], [Doc: chunk_id])
+- Cite the numbered evidence items using their exact numbers, such as [1] or [3].
 - If the evidence is insufficient, say so clearly
 - Be concise but thorough
 - Include a confidence level (high/medium/low) at the end

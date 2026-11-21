@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback, useMemo, memo } from 'react'
+import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import NodeInfoCard from '../components/NodeInfoCard'
 import { useGraphData } from '../hooks/useSelene'
@@ -89,11 +89,13 @@ function useForceGraph(containerRef, data, onNodeClick, highlightNodes, searchTe
     if (!el) return
 
     let fg
+    let observer
+    let cancelled = false
     const load = async () => {
       const { default: ForceGraph } = await import('force-graph')
-      if (!containerRef.current) return
+      if (cancelled) return
 
-      fg = ForceGraph()(el)
+      fg = new ForceGraph(el)
         .width(el.clientWidth)
         .height(el.clientHeight)
         .backgroundColor('transparent')
@@ -190,29 +192,29 @@ function useForceGraph(containerRef, data, onNodeClick, highlightNodes, searchTe
 
       graphRef.current = fg
 
-      const ro = new ResizeObserver(() => {
-        if (el && fg) fg.width(el.clientWidth).height(el.clientHeight)
+      observer = new ResizeObserver(() => {
+        fg.width(el.clientWidth).height(el.clientHeight)
       })
-      ro.observe(el)
-      graphRef._ro = ro
+      observer.observe(el)
     }
 
     load()
 
     return () => {
-      graphRef._ro?.disconnect()
-      if (fg) { try { fg._destructor?.() } catch {} }
-      if (el) el.innerHTML = ''
+      cancelled = true
+      observer?.disconnect()
+      fg?._destructor()
+      graphRef.current = null
+      el.replaceChildren()
     }
-  }, [data]) 
+  }, [containerRef, data, onNodeClick, highlightNodes, searchTerm])
 
-  useEffect(() => {
-     if (graphRef.current) {
-        graphRef.current.graphData(data)
-     }
-  }, [data])
-
-  return graphRef;
+  return useCallback((factor) => {
+    const graph = graphRef.current
+    if (!graph) return
+    if (factor) graph.zoom(graph.zoom() * factor, 400)
+    else graph.zoomToFit(600)
+  }, [])
 }
 
 export default function GraphPanel({ active, graphData: externalData }) {
@@ -230,8 +232,8 @@ export default function GraphPanel({ active, graphData: externalData }) {
   }, [externalData, fullData])
 
   useEffect(() => {
-    fetchAll()
-  }, [fetchAll])
+    if (active) fetchAll()
+  }, [active, fetchAll])
 
   const handleNodeClick = useCallback(node => {
     setSelectedNode(prev => prev?.id === node.id ? null : node)
@@ -249,15 +251,7 @@ export default function GraphPanel({ active, graphData: externalData }) {
     }
   }, [data])
 
-  const graphRef = useForceGraph(containerRef, data, handleNodeClick, highlightNodes, searchTerm)
-
-  const handleZoom = (type) => {
-    if (!graphRef.current) return
-    const current = graphRef.current.zoom()
-    if (type === 'in') graphRef.current.zoom(current * 1.5, 400)
-    if (type === 'out') graphRef.current.zoom(current * 0.7, 400)
-    if (type === 'fit') graphRef.current.zoomToFit(600)
-  }
+  const zoomGraph = useForceGraph(containerRef, data, handleNodeClick, highlightNodes, searchTerm)
 
   return (
     <div className="relative w-full h-full overflow-hidden"
@@ -312,9 +306,9 @@ export default function GraphPanel({ active, graphData: externalData }) {
       {/* Zoom Controls */}
       <div className="absolute bottom-6 right-6 z-20 flex flex-col gap-2">
          {[
-           { id: 'in',  label: '+', onClick: () => handleZoom('in') },
-           { id: 'out', label: '−', onClick: () => handleZoom('out') },
-           { id: 'fit', label: '▣', onClick: () => handleZoom('fit') },
+           { id: 'in',  label: '+', onClick: () => zoomGraph(1.5) },
+           { id: 'out', label: '−', onClick: () => zoomGraph(0.7) },
+           { id: 'fit', label: '▣', onClick: () => zoomGraph() },
          ].map(btn => (
            <button
              key={btn.id}

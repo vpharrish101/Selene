@@ -7,11 +7,12 @@ langgraph==1.1.6
 mlflow==3.10.0
 mlflow_skinny==3.10.0
 mlflow_tracing==3.10.0
-networkx==3.4.2
 networkx==3.5
 pydantic==2.12.5
 pymongo==4.16.0
 python-dotenv==1.2.2
 regex==2025.11.3
 structlog==25.5.0
+sentence-transformers==5.2.3
+transformers==4.57.6
 uvicorn==0.43.0

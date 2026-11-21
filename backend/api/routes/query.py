@@ -5,6 +5,7 @@ import mlflow
 
 from backend.graph_orch import run_query_pipeline
 from fastapi import HTTPException,Request,Depends,APIRouter
+from backend.utils.utilities import ModelUnavailable
 from backend.utils.pydantic_models import QueryRequest,QueryResponse
 
 def _get_storage(request: Request):
@@ -22,13 +23,16 @@ async def query(request: QueryRequest,storage=Depends(_get_storage),):
     if not request.question.strip():
         raise HTTPException(status_code=400,detail="Question cannot be empty")
 
-    response = await asyncio.to_thread(
-        run_query_pipeline,
-        question=request.question,
-        storage=storage,
-        max_results=request.max_results,
-        include_debug=request.include_debug,
-    )
+    try:
+        response = await asyncio.to_thread(
+            run_query_pipeline,
+            question=request.question,
+            storage=storage,
+            max_results=request.max_results,
+            include_debug=request.include_debug,
+        )
+    except ModelUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     # Log query metrics to MLFlow
     with mlflow.start_run(run_name="query"):

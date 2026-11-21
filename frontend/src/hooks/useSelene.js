@@ -8,12 +8,7 @@ export function useQuery() {
   const run = useCallback(async (text) => {
     setState({ data: null, loading: true, error: null })
     try {
-      const res = await fetch(`${API}/query`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: text, top_k: 5 }),
-      })
-      const data = await res.json()
+      const data = await callApi('/query', 'POST', { question: text, max_results: 5 })
       setState({ data, loading: false, error: null })
       return data
     } catch (e) {
@@ -31,8 +26,7 @@ export function useEntity() {
   const fetch_ = useCallback(async (name) => {
     setState({ data: null, loading: true, error: null })
     try {
-      const res = await fetch(`${API}/graph/entity/${encodeURIComponent(name)}`)
-      const data = await res.json()
+      const data = await callApi(`/graph/entity/${encodeURIComponent(name)}`)
       setState({ data, loading: false, error: null })
       return data
     } catch (e) {
@@ -50,8 +44,7 @@ export function useStats() {
   const fetch_ = useCallback(async () => {
     setState(s => ({ ...s, loading: true }))
     try {
-      const res = await fetch(`${API}/stats`)
-      const data = await res.json()
+      const data = await callApi('/stats')
       setState({ data, loading: false, error: null })
     } catch (e) {
       setState({ data: null, loading: false, error: e.message })
@@ -67,8 +60,7 @@ export function useGraphData() {
   const fetch_ = useCallback(async () => {
     setState(s => ({ ...s, loading: true }))
     try {
-      const res = await fetch(`${API}/graph/data`)
-      const data = await res.json()
+      const data = await callApi('/graph/data')
       setState({ data, loading: false, error: null })
       return data
     } catch (e) {
@@ -80,14 +72,29 @@ export function useGraphData() {
   return { ...state, fetch: fetch_ }
 }
 
-export async function callApi(endpoint, method = 'GET', body = null, params = {}) {
+export async function callApi(endpoint, method = 'GET', body = null, params = {}, signal) {
   const url = new URL(`${window.location.origin}${API}${endpoint}`)
-  Object.entries(params).forEach(([k, v]) => v && url.searchParams.set(k, v))
+  for (const [key, value] of Object.entries(params)) {
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (item !== null && item !== undefined && item !== '') url.searchParams.append(key, item)
+    }
+  }
   const opts = {
     method,
+    signal,
     headers: { 'Content-Type': 'application/json' },
   }
   if (body && method !== 'GET') opts.body = JSON.stringify(body)
   const res = await fetch(url.toString(), opts)
-  return res.json()
+  const data = await res.json().catch(() => null)
+  if (!res.ok) {
+    const detail = typeof data?.detail === 'string'
+      ? data.detail
+      : Array.isArray(data?.detail)
+        ? data.detail.map(issue => issue.msg).join(', ')
+        : null
+    throw new Error(detail || `Request failed (HTTP ${res.status})`)
+  }
+  if (data === null) throw new Error('The API returned an invalid response.')
+  return data
 }

@@ -51,6 +51,26 @@ class MetadataStore:
     def get_chunks_for_doc(self,doc_id:str)->list[dict]:
         return list(self.chunks.find({"doc_id":doc_id},{"_id":0}))
 
+    def get_chunk_ids_for_docs(self, doc_ids: set[str]) -> set[str]:
+        with self.chunks.find({"doc_id": {"$in": list(doc_ids)}}, {"_id": 0, "chunk_id": 1}) as cursor:
+            return {record["chunk_id"] for record in cursor}
+
+    def iter_chunk_batches(self, batch_size: int = 256):
+        batch = []
+        with self.chunks.find({}, {"_id": 0}).sort("chunk_id") as cursor:
+            for record in cursor:
+                batch.append(TextChunk.model_validate(record))
+                if len(batch) == batch_size:
+                    yield batch
+                    batch = []
+        if batch:
+            yield batch
+
+    def delete_documents(self, doc_ids: list[str]):
+        query = {"doc_id": {"$in": doc_ids}}
+        self.chunks.delete_many(query)
+        self.docs.delete_many(query)
+
     def get_chunk(self,chunk_id:str)->Optional[dict]:
         return self.chunks.find_one({"chunk_id":chunk_id},{"_id":0})
 

@@ -80,7 +80,7 @@ The reason I engineered this hybrid retrieval architecture: -
 
 ### 2. Main query interface: -
 <img width="1705" height="1018" alt="image" src="https://github.com/user-attachments/assets/675020c6-289d-44ec-8ef6-6c48ae5d64cb" />
-<sub> (Working yet on frontend formatting and prettier UI) .</sub> 
+Use **Ask** for questions and citations. Add files or paste source text on **Ingest**. Open the import's graph from its receipt, or choose **Graph atlas** to explore the whole library. **Library stats** opens in a drawer, and **More tools** opens access to Diagnostics.
 <br>
 
 </br>
@@ -95,6 +95,7 @@ The reason I engineered this hybrid retrieval architecture: -
 - `POST /ingest` - Ingest raw documents (emails, tickets, meetings, text)
 - `POST /query` - Hybrid graph + vector query (main RAG endpoint)
 - `GET /search?q=query` - Semantic / lexical / hybrid search over indexed data
+- `GET /graph/data` - Retrieve the library graph, optionally scoped to the supplied documents via repeated `doc_id` query parameters
 - `GET /graph/entity/{name}` - Retrieve entity details and its relationships
 - `GET /graph/path?source=A&target=B` - Find shortest path between two entities
 - `GET /debug/retrieval?q=query` - Inspect raw graph + vector retrieval outputs
@@ -127,34 +128,57 @@ Current limitations (I'm actively working on them):-
 
 </br>
 
-## Deployment: -
-With docker: -
-```bash
-docker-compose up --build
-```
-### Manual Setup: -
+## Deployment
 
-#### Backend: -
+### Run on your PC
+
+Install Docker Desktop or Docker Engine with the Compose plugin. From the repository root, run:
+
 ```bash
-cd <project_root>
-python -m venv .venv
-source .venv/bin/activate (Linux/Mac)
-.venv\Scripts\activate (Windows)
-pip install -r requirements
-python -m uvicorn backend.api.app:app --reload --host 0.0.0.0 --port 8000
+docker compose up --build
 ```
-#### Frontend: -
+
+Open [Selene](http://localhost/) in your browser. You can explore the interface as soon as it starts. The API is available at [localhost:8000/docs](http://localhost:8000/docs). Compose binds both ports to loopback and keeps MongoDB on the Compose network.
+
+For Ask and document ingestion, start Ollama and use an installed chat model. Find its exact name with `ollama list`, then set it in a `.env` file at the repository root. For example, `MODEL_NAME=qwen2.5:1.5b` uses a smaller model if you have installed it with `ollama pull qwen2.5:1.5b`.
+
+Compose calls Ollama at `http://host.docker.internal:11434` by default. Set `BASE_URL` in `.env` if your Ollama endpoint uses a different address. On Linux, you can use the manual setup below when Ollama listens on localhost only. Run `docker compose up -d backend` after updating `.env` to apply the model settings. The first ingest or query may download the MiniLM embedding model.
+
+If a build runs behind a TLS-inspecting proxy, supply a trusted CA bundle as the optional `build_ca` BuildKit secret for both images. The bundle is used during dependency installation.
+
+### Manual setup
+
+Use Python 3.12, Node 24, and a running MongoDB instance. Start the backend from the repository root.
+
 ```bash
-cd <project_root>/frontend
-npm install
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.8.0+cpu'
+python -m pip install -r requirements.txt
+mkdir -p storage
+MLFLOW_TRACKING_URI=sqlite:///storage/mlflow.db python -m uvicorn backend.api.app:app --reload
+```
+
+The PyTorch command above targets CPU development on Linux. Use the PyTorch package for your platform if you need a different build. On Windows, activate the virtual environment with `.venv\Scripts\activate` and set `MLFLOW_TRACKING_URI` before starting Uvicorn.
+
+Start Vite in a separate terminal.
+
+```bash
+cd frontend
+npm ci
 npm run dev -- --host 0.0.0.0 --port 5000
 ```
 
-## Configuration: -
-The backend is configured via environment variables (see `.env.example`). Key parameters:
-- `MODEL_NAME`: The LLM to use (e.g., `qwen2.5:7b-instruct`).
-- `BASE_URL`: Ollama host (default: `http://localhost:11434`).
-- `MONGO_URI`: MongoDB connection string.
+## Configuration
+
+- `MODEL_NAME` selects the Ollama model and defaults to `qwen2.5:7b-instruct`.
+- `BASE_URL` sets the Ollama server and defaults to `http://localhost:11434` for manual setup.
+- `GRAPHRAG_MONGO_URI` sets the MongoDB connection and defaults to `mongodb://localhost:27017`.
+- `GRAPHRAG_STORAGE_DIR` holds the local graph and vector index and defaults to `storage`.
+
+Run one backend worker per storage directory. Ingestion and reindexing serialize writes within that worker. Retrying an identical normalized document reuses its document and chunk IDs.
+
+Run the regression suite from the repository root with `python -m unittest discover -s tests`. It uses temporary Chroma storage and stubbed model calls.
 
 ## License
 [MIT License](LICENSE) (Placeholder)

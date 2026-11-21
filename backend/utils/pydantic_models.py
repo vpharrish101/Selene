@@ -161,6 +161,7 @@ class GraphEdge(BaseModel):
     edge_type: EdgeType
     properties: dict[str,Any]=Field(default_factory=dict)
     source_chunk_ids: list[str]=Field(default_factory=list)
+    source_doc_ids: list[str] = Field(default_factory=list)
     confidence: float=1.0
 
 # ──────────────────────────────────────────────
@@ -228,7 +229,7 @@ class IngestResponse(BaseModel):
 
 class QueryRequest(BaseModel):
     question: str
-    max_results: int=10
+    max_results: int=Field(default=10, ge=1, le=50)
     include_debug: bool=False
 
 class QueryResponse(BaseModel):

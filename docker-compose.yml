@@ -4,13 +4,22 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     environment:
-      - MONGO_URI=mongodb://mongodb:27017
-      - MODEL_NAME=qwen2.5:7b-instruct
-      - BASE_URL=http://host.docker.internal:11434
+      GRAPHRAG_MONGO_URI: mongodb://mongodb:27017
+      GRAPHRAG_STORAGE_DIR: /app/storage
+      MLFLOW_TRACKING_URI: sqlite:////app/storage/mlflow.db
+      HF_HOME: /app/storage/huggingface
+      MODEL_NAME: ${MODEL_NAME:-qwen2.5:7b-instruct}
+      BASE_URL: ${BASE_URL:-http://host.docker.internal:11434}
     depends_on:
-      - mongodb
+      mongodb:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
     volumes:
       - ./storage:/app/storage
     extra_hosts:
@@ -19,16 +28,20 @@ services:
   frontend:
     build:
       context: .
-      dockerfile: frontend/Dockerfile
+      dockerfile: Dockerfile
     ports:
-      - "80:80"
+      - "127.0.0.1:80:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
 
   mongodb:
-    image: mongo:latest
-    ports:
-      - "27017:27017"
+    image: mongo:8.0
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand({ping: 1})"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
     volumes:
       - mongodb_data:/data/db
 
