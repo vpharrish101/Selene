@@ -43,6 +43,7 @@ export default function Workbench({ openIngest, openAtlas, visible }) {
   const conversation = useRef(null)
   const send = useRef(null)
   const evidenceRoom = useRef(null)
+  const evidenceCard = useRef(null)
   const index = selection?.index ?? messages.length - 1
   const active = messages[index]
   const ready = Boolean(question.trim()) && !pending
@@ -54,9 +55,14 @@ export default function Workbench({ openIngest, openAtlas, visible }) {
     area.style.height = `${Math.min(area.scrollHeight, 106)}px`
   }, [question, visible])
 
-  useEffect(() => {
-    if (visible && conversation.current) conversation.current.scrollTop = conversation.current.scrollHeight
+  useLayoutEffect(() => {
+    if (!visible || !matchMedia('(min-width: 1041px)').matches) return
+    const transcript = conversation.current
+    const latest = transcript.lastElementChild
+    if (latest) transcript.scrollTop += latest.getBoundingClientRect().top - transcript.getBoundingClientRect().top - 20
   }, [messages, pending, error, visible])
+
+  useLayoutEffect(() => { evidenceCard.current.scrollTop = 0 }, [index])
 
   useEffect(() => () => request.current?.abort(), [])
 
@@ -100,6 +106,7 @@ export default function Workbench({ openIngest, openAtlas, visible }) {
 
   function showGraph(answer, reference = null) {
     setSelection({ index: answer, reference })
+    evidenceCard.current.scrollTop = 0
     if (matchMedia('(max-width: 1040px)').matches) evidenceRoom.current?.scrollIntoView({ block: 'start' })
   }
 
@@ -126,7 +133,7 @@ export default function Workbench({ openIngest, openAtlas, visible }) {
         {(messages.length > 0 || pending) && <button className="study-link" onClick={reset}>New conversation</button>}
       </header>
 
-      <div className="chat-conversation" ref={conversation} role="log" aria-live="polite" aria-label="Conversation">
+      <div className="chat-conversation" ref={conversation} role="log" aria-live="polite" aria-label="Conversation" tabIndex={0}>
         {!messages.length && !pending && !error && <div className="py-6">
           <p>Ask about a document, entity, or relationship in your library.</p>
           <button className="study-link mt-3" onClick={openIngest}>Add documents</button>
@@ -136,7 +143,7 @@ export default function Workbench({ openIngest, openAtlas, visible }) {
         {error && <p className="report-error mt-3" role="alert">{error}</p>}
       </div>
 
-      <div className="mt-auto pt-3">
+      <div className="mt-auto shrink-0 pt-3">
         <form className="chat-composer" onSubmit={submit}>
           <textarea ref={input} id="question" rows={1} aria-label="Question" placeholder="Ask about your library" value={question}
             onChange={event => setQuestion(event.target.value)} readOnly={Boolean(pending)} onKeyDown={event => {
@@ -154,7 +161,7 @@ export default function Workbench({ openIngest, openAtlas, visible }) {
     </section>
 
     <section id="answer-graph" ref={evidenceRoom} className="evidence-room" aria-labelledby="evidence-heading">
-      <div className="retrieved-card">
+      <div ref={evidenceCard} className="retrieved-card" tabIndex={0}>
         <h2 className="study-title" id="evidence-heading">Retrieved graph</h2>
         {active ? <>
           <p className="mt-1 break-words text-sm text-[#aab6bf]">{active.question}</p>

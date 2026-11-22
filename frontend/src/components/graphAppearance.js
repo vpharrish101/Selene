@@ -3,7 +3,7 @@ const marks = {
   topic: { color: '#82afff', shape: 'diamond' },
   task: { color: '#ffc182', shape: 'square' },
   document: { color: '#cbb0ff', shape: 'ring' },
-  person: { color: '#ff9ac8', shape: 'circle' },
+  person: { color: '#ff88b7', shape: 'circle' },
   organization: { color: '#7fe0be', shape: 'diamond' },
   meeting: { color: '#7ee6f1', shape: 'square' },
   email: { color: '#9dc5ff', shape: 'ring' },
@@ -17,7 +17,7 @@ export const graphMark = type => marks[type?.toLowerCase()] || marks.unknown
 export const graphLabel = value => (value || 'unknown').replaceAll('_', ' ')
 export const motionTime = milliseconds => matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : milliseconds
 export const endpointId = node => typeof node === 'object' ? node.id : node
-export const nodeRadius = node => 3.5 + Math.min(6.5, Math.sqrt(Math.max(0, node.degree - 1)) * 2.55)
+export const nodeRadius = node => 3.4 + Math.min(7.6, Math.sqrt(Math.max(0, node.degree - 1)) * 2.15)
 
 export function prepareGraph(data) {
   const neighbors = new Map(data.nodes.map(node => [node.id, new Set()]))
@@ -55,15 +55,18 @@ export function paintEntity(ctx, node, scale, active) {
   const { color, shape } = graphMark(node.type)
   ctx.save()
   ctx.translate(node.x, node.y)
-  ctx.shadowColor = color
-  ctx.shadowBlur = active ? 11 : 7
-  ctx.fillStyle = color
-  ctx.strokeStyle = color
-  ctx.lineWidth = 1.5 / scale
+
+  if (node.hub || active) {
+    ctx.fillStyle = `${color}19`
+    ctx.beginPath()
+    ctx.arc(0, 0, radius + 5 / scale, 0, 2 * Math.PI)
+    ctx.fill()
+  }
+
   ctx.beginPath()
   if (shape === 'square') {
-    const side = radius * .8
-    ctx.rect(-side, -side, 2 * side, 2 * side)
+    const side = radius * .83
+    ctx.roundRect(-side, -side, 2 * side, 2 * side, radius * .25)
   } else if (shape === 'diamond') {
     ctx.moveTo(0, -radius)
     ctx.lineTo(radius, 0)
@@ -71,13 +74,23 @@ export function paintEntity(ctx, node, scale, active) {
     ctx.lineTo(-radius, 0)
     ctx.closePath()
   } else ctx.arc(0, 0, radius, 0, 2 * Math.PI)
-  if (shape === 'ring') ctx.stroke()
-  else ctx.fill()
+  ctx.fillStyle = shape === 'ring' ? '#170f1c' : `${color}52`
+  ctx.fill()
+  ctx.strokeStyle = `${color}${active || node.hub ? 'f0' : 'b5'}`
+  ctx.lineWidth = (active || node.hub ? 1.18 : .9) / scale
+  ctx.stroke()
+
+  ctx.fillStyle = color
+  ctx.shadowColor = color
+  ctx.shadowBlur = active || node.hub ? 8 : 3
+  ctx.beginPath()
+  ctx.arc(0, 0, radius * (shape === 'ring' ? .23 : .42), 0, 2 * Math.PI)
+  ctx.fill()
+  ctx.shadowBlur = 0
 
   if (active) {
-    ctx.shadowBlur = 0
     ctx.strokeStyle = lime
-    ctx.lineWidth = .8 / scale
+    ctx.lineWidth = .95 / scale
     ctx.beginPath()
     ctx.arc(0, 0, radius + 4 / scale, 0, 2 * Math.PI)
     ctx.stroke()

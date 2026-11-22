@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import GraphCanvas from './GraphCanvas'
 import GraphLegend from './GraphLegend'
 import Icon from './Icon'
@@ -7,9 +7,7 @@ import { evidenceGraph, evidenceTitle } from './queryEvidence'
 
 export default function RetrievedGraph({ evidence, reference, selectedNode, onReference, onNode, onSource, openAtlas, visible }) {
   const { data, refs, components, first } = useMemo(() => evidenceGraph(evidence), [evidence])
-  const fit = useRef(null)
   const [hovered, setHovered] = useState(null)
-  const setFit = useCallback(callback => { fit.current = callback }, [])
   const pickEdge = useCallback(edge => onReference(edge.reference), [onReference])
   const selected = refs.get(reference ?? first) || refs.get(first)
   const edge = selected?.edge
@@ -30,8 +28,7 @@ export default function RetrievedGraph({ evidence, reference, selectedNode, onRe
     <p className="mt-2 text-sm text-[#aab6bf]">{components} connected {components === 1 ? 'component' : 'components'}</p>
     <div className="retrieved-plot relative" aria-label="Retrieved relationships">
       <GraphCanvas data={data} visible={visible} selected={node?.id} hovered={hovered} selectedEdge={!node ? edge : null}
-        onHover={setHovered} onPick={onNode} onEdgePick={pickEdge} onFit={setFit} labelAll={data.nodes.length <= 12}/>
-      <button className="button-dark absolute bottom-1 right-0 z-10" onClick={() => fit.current?.()}><Icon name="fit"/>Fit graph</button>
+        onHover={setHovered} onPick={onNode} onEdgePick={pickEdge} labelAll={data.nodes.length <= 12}/>
     </div>
     <div className="retrieved-readout" aria-live="polite">
       {node ? <>
@@ -48,7 +45,7 @@ export default function RetrievedGraph({ evidence, reference, selectedNode, onRe
     </div>
     <div className="my-3 flex flex-wrap justify-between gap-2 text-sm text-[#aab6bf]">
       <span>{data.nodes.length} entities · {data.links.length} {data.links.length === 1 ? 'relationship' : 'relationships'}</span>
-      <span>Drag a node or select a link.</span>
+      <span>Drag a node or select a relationship.</span>
     </div>
     <GraphLegend nodes={data.nodes}/>
     <details className="mt-3 border-t border-white/20 pt-2 text-sm">
