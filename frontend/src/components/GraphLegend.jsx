@@ -1,7 +1,7 @@
-import { graphLabel, graphMark } from './graphAppearance'
+import { graphLabel, graphMark, graphTypes } from './graphAppearance'
 
 export default function GraphLegend({ nodes, className = '' }) {
-  const types = [...new Set(nodes.map(node => node.type || 'unknown'))].sort()
+  const types = graphTypes(nodes)
   return <div aria-label="Entity types and size" className={`graph-legend ${className}`}>
     {types.map(type => {
       const { color, shape } = graphMark(type)

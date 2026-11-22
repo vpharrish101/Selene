@@ -1,19 +1,34 @@
+const nodeColors = {
+  actors: '#f695b7',
+  work: '#ffba96',
+  records: '#c4afea',
+  context: '#b4a9be',
+}
+
 const marks = {
-  project: { color: '#e5f377', shape: 'circle' },
-  topic: { color: '#82afff', shape: 'diamond' },
-  task: { color: '#ffc182', shape: 'square' },
-  document: { color: '#cbb0ff', shape: 'ring' },
-  person: { color: '#ff88b7', shape: 'circle' },
-  organization: { color: '#7fe0be', shape: 'diamond' },
-  meeting: { color: '#7ee6f1', shape: 'square' },
-  email: { color: '#9dc5ff', shape: 'ring' },
-  deadline: { color: '#ff967c', shape: 'diamond' },
-  ticket: { color: '#f9dc8b', shape: 'square' },
-  unknown: { color: '#c5cdd5', shape: 'circle' },
+  person: { color: nodeColors.actors, shape: 'circle' },
+  organization: { color: nodeColors.actors, shape: 'diamond' },
+  project: { color: nodeColors.work, shape: 'circle' },
+  task: { color: nodeColors.work, shape: 'diamond' },
+  ticket: { color: nodeColors.work, shape: 'square' },
+  deadline: { color: nodeColors.work, shape: 'ring' },
+  document: { color: nodeColors.records, shape: 'ring' },
+  email: { color: nodeColors.records, shape: 'diamond' },
+  meeting: { color: nodeColors.records, shape: 'square' },
+  topic: { color: nodeColors.context, shape: 'diamond' },
+  unknown: { color: nodeColors.context, shape: 'circle' },
 }
 
 export const lime = '#e5f377'
-export const graphMark = type => marks[type?.toLowerCase()] || marks.unknown
+const graphType = type => {
+  const key = type?.toLowerCase()
+  return Object.hasOwn(marks, key) ? key : 'unknown'
+}
+export const graphMark = type => marks[graphType(type)]
+export const graphTypes = nodes => {
+  const present = new Set(nodes.map(node => graphType(node.type)))
+  return Object.keys(marks).filter(type => present.has(type))
+}
 export const graphLabel = value => (value || 'unknown').replaceAll('_', ' ')
 export const motionTime = milliseconds => matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : milliseconds
 export const endpointId = node => typeof node === 'object' ? node.id : node
