@@ -11,7 +11,8 @@ What's unique: Selene is tuned particularly to answer dependency, ownership, and
 ***
 
 ## Architecture: -
-<img width="711" height="530" alt="image" src="https://github.com/user-attachments/assets/0305bf2d-2e02-46e6-b1c3-3de4534aea67" />
+<img width="1180" height="775" alt="image" src="https://github.com/user-attachments/assets/9ab3ef10-2df7-4cdf-8a80-9a4d60ffa7c1" />
+
 
 ___
 
@@ -38,6 +39,25 @@ The reason I engineered this hybrid retrieval architecture: -
 <br>
 
 </br>
+
+## UI Snips: -
+### 1. Constructed Knowledge Graph: -
+<img width="1920" height="1051" alt="image" src="https://github.com/user-attachments/assets/adf16630-a0e1-4b79-a6c1-a2e5b50067ed" />
+
+<img width="1920" height="1011" alt="image" src="https://github.com/user-attachments/assets/c42fb3d6-c238-44ae-8862-9975ee58166a" />
+
+<sub>P.S Selecting one node will highlight all the connected nodes.</sub> 
+<br>
+
+</br>
+
+### 2. Main query interface: -
+<img width="1920" height="1011" alt="image" src="https://github.com/user-attachments/assets/df937cb1-0037-41a6-9afd-8eefe774e5e8" />
+
+<br>
+
+</br>
+
 
 ## Features: -
 
@@ -68,25 +88,6 @@ The reason I engineered this hybrid retrieval architecture: -
 
 </br>
 
-## UI Snips: -
-### 1. Constructed Knowledge Graph: -
-<img width="1916" height="1026" alt="image" src="https://github.com/user-attachments/assets/7cd797db-7ba4-4db7-9757-9745e968e408" />
-
-<img width="1919" height="1010" alt="image" src="https://github.com/user-attachments/assets/9f2ee594-c212-4857-9803-39c50f4f213e" />
-<sub>P.S Selecting one node will highlight all the connected nodes.</sub> 
-<br>
-
-</br>
-
-### 2. Main query interface: -
-<img width="1705" height="1018" alt="image" src="https://github.com/user-attachments/assets/675020c6-289d-44ec-8ef6-6c48ae5d64cb" />
-<sub> (Working yet on frontend formatting and prettier UI) .</sub> 
-<br>
-
-</br>
-
-### 3. Service endpoints: -
-<img width="1919" height="1041" alt="image" src="https://github.com/user-attachments/assets/9f276075-8388-4441-a585-5f84a1e03333" />
 
 
 ## API Endpoints: -
