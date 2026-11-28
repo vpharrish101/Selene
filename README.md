@@ -6,7 +6,7 @@ What it does: It extracts entities and relationships from documents/emails/suppo
 
 What's unique: Selene is tuned particularly to answer dependency, ownership, and cross-document reasoning queries (e.g., “What is blocking X?” or “How does A affect B?”) with a strictrer structure enforced by PyDantic schemas. Selene does this by constructing a deterministic, schema-driven graph and uses it for reliable multi-hop relationship reasoning. 
 
-
+AI Usage: Core architecture was designed and coded by me, Codex was used to debug, improve, test and glue rudimentary parts (Like writing prompts, NetworkX integration). Frontend was completely designed by AI
 
 ***
 
@@ -57,37 +57,6 @@ The reason I engineered this hybrid retrieval architecture: -
 <br>
 
 </br>
-
-
-## Features: -
-
-- **Hybrid Graph + Vector Retrieval**  
-  Combines knowledge graph traversal (NetworkX) with semantic search (ChromaDB embeddings) for both relational and contextual queries.
-
-- **LLM-Based Structured Extraction**  
-  Uses a local LLM (Ollama) to convert raw text into entities, typed relationships, and actions via strict JSON schemas.
-
-- **Deterministic + LLM Hybrid Graph Construction**  
-  Builds a reliable “skeleton” graph using Pydantic-validated schemas and metadata parsing, before augmenting it with LLM-extracted semantics to reduce              hallucinated relationships.
-  
-- **Relationship-Grounded Answer Generation**  
-  Constrains LLM generation using graph edges as factual signals, ensuring answers are derived from explicit relationships rather than pure text similarity.
-
-- **Operational Graph Topology (Not Just Knowledge)**  
-  Encodes workflows, tasks, deadlines, and dependencies directly into the graph structure (NetworkX), enabling queries around blockers, ownership, and risk.
-
-- **Query-Aware Retrieval Routing (Graph-First Bias)**  
-  Uses LangGraph (StateGraph) to classify queries and dynamically route execution (graph-first, vector-first, hybrid) based on intent.
-
-- **Modality-Agnostic Evidence Normalization**  
-  Normalizes graph edges and vector-retrieved chunks into a unified `RetrievedEvidence` schema (Pydantic), enabling cross-modal comparison.
-
-- **Algorithmic Fusion via RRF (Pre-LLM)**  
-  Applies Reciprocal Rank Fusion (RRF) to merge graph and vector evidence before LLM generation, avoiding prompt-level heuristics.
-<br>
-
-</br>
-
 
 
 ## API Endpoints: -
