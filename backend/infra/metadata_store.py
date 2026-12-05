@@ -1,6 +1,7 @@
 from __future__ import annotations
 import structlog
 
+from copy import copy
 from typing import Optional
 from pymongo import MongoClient
 from pymongo.errors import ConnectionFailure
@@ -16,14 +17,14 @@ class MetadataStore:
 
     def __init__(self,
                  mongo_uri:str="mongodb://localhost:27017",
-                 db_name:str="graphrag"):
+                 db_name:str="graphrag", chunk_collection: str = "chunks"):
         
         try:
             self.client=MongoClient(mongo_uri,serverSelectionTimeoutMS=3000)
             self.client.admin.command("ping")
             self.db=self.client[db_name]
             self.docs=self.db["documents"]
-            self.chunks=self.db["chunks"]
+            self.chunks=self.db[chunk_collection]
             self.docs.create_index("doc_id",unique=True)
             self.chunks.create_index("chunk_id",unique=True)
             self.chunks.create_index("doc_id")
@@ -35,6 +36,21 @@ class MetadataStore:
                 f"Cannot connect to MongoDB at {mongo_uri}. "
                 "Ensure MongoDB is running locally."
                 )
+
+    def stage_chunks(self, name):
+        staged = copy(self)
+        staged.chunks = self.db.create_collection(name)
+        staged.chunks.create_index("chunk_id", unique=True)
+        staged.chunks.create_index("doc_id")
+        return staged
+
+    def discard_chunks(self, name):
+        self.db.drop_collection(name)
+
+    def iter_documents(self):
+        with self.docs.find({}, {"_id": 0}).sort("doc_id") as cursor:
+            for row in cursor:
+                yield UnifiedDocument.model_validate(row)
 
     def insert_document(self,doc:UnifiedDocument):
         record=doc.model_dump()

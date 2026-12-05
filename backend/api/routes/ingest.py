@@ -54,7 +54,8 @@ def ingest(request: IngestRequest, storage=Depends(_get_storage)):
     extractions = []
     with storage.write_lock:
         try:
-            storage.recover_pending_ingest()
+            with storage.index_access.write():
+                storage.recover_pending_ingest()
         except Exception as exc:
             logger.exception("ingest_recovery_failed")
             raise HTTPException(status_code=503, detail="Ingest storage is temporarily unavailable.") from exc
@@ -63,8 +64,6 @@ def ingest(request: IngestRequest, storage=Depends(_get_storage)):
         try:
             for doc in pending_docs:
                 doc_chunks = chunk_text(doc, doc.doc_id)
-                for chunk in doc_chunks:
-                    chunk.chunk_id = str(uuid5(NAMESPACE_URL, f"selene:chunk:{doc.doc_id}:{chunk.chunk_index}"))
                 extractions.append(ETL_main(doc, doc_chunks))
                 chunks.extend(doc_chunks)
         except ModelUnavailable as exc:
@@ -75,7 +74,8 @@ def ingest(request: IngestRequest, storage=Depends(_get_storage)):
 
         if pending_docs:
             try:
-                storage.commit_ingest(pending_docs, chunks, extractions)
+                with storage.index_access.write():
+                    storage.commit_ingest(pending_docs, chunks, extractions)
             except Exception as exc:
                 logger.exception("ingest_write_failed")
                 raise HTTPException(status_code=503, detail="Ingest could not commit. Retry the same input.") from exc

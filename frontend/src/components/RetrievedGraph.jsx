@@ -8,9 +8,13 @@ import { evidenceGraph, evidenceTitle } from './queryEvidence'
 export default function RetrievedGraph({ evidence, reference, selectedNode, onReference, onNode, onSource, openAtlas, visible }) {
   const { data, refs, components, first } = useMemo(() => evidenceGraph(evidence), [evidence])
   const [hovered, setHovered] = useState(null)
-  const pickEdge = useCallback(edge => onReference(edge.reference), [onReference])
+  const [picked, setPicked] = useState(null)
+  const pickEdge = useCallback(edge => {
+    setPicked(edge)
+    onReference(edge.reference)
+  }, [onReference])
   const selected = refs.get(reference ?? first) || refs.get(first)
-  const edge = selected?.edge
+  const edge = picked && picked.reference === reference ? picked : selected?.edge
   const source = edge && data.index.get(endpointId(edge.source))
   const target = edge && data.index.get(endpointId(edge.target))
   const node = data.index.get(selectedNode || selected?.node)
@@ -38,7 +42,7 @@ export default function RetrievedGraph({ evidence, reference, selectedNode, onRe
       </> : edge && <>
         <p className="flex items-center gap-2 text-sm capitalize text-lime"><span className="answer-reference is-current">{edge.reference}</span>{graphLabel(edge.type).toLowerCase()}</p>
         <h3 className="mt-1 break-words text-lg font-semibold">{source?.name} → {target?.name}</h3>
-        <p className="mt-1 whitespace-pre-wrap break-words text-sm text-[#c6d0d8]">{(excerpt?.content || graphItem?.content)?.slice(0, 500)}</p>
+        <p className="mt-1 whitespace-pre-wrap break-words text-sm text-[#c6d0d8]">{excerpt?.content || graphItem?.content}</p>
         {excerpt && <button onClick={() => onSource(excerpt.reference)} className="mt-2 text-left text-sm font-semibold text-[#e1ebf2] underline underline-offset-4 hover:text-lime">{evidenceTitle(excerpt)} [{excerpt.reference}]</button>}
       </>}
       {entity && <button onClick={() => openAtlas({ entity: entity.name })} className="mt-2 flex items-center gap-1.5 text-left text-sm font-semibold text-lime hover:underline">Find {entity.name} in Atlas<Icon name="diagonal" className="h-3.5 w-3.5"/></button>}

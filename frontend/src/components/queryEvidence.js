@@ -18,7 +18,7 @@ const named = name => ({ id: name.trim().toLowerCase(), name: name.trim() })
 
 export function evidenceGraph(evidence) {
   const nodes = new Map()
-  const links = []
+  const edgeIndex = new Map()
   const refs = new Map()
 
   function addNode(entity) {
@@ -40,21 +40,23 @@ export function evidenceGraph(evidence) {
       continue
     }
     const legacy = item.content.match(/^(.+?) --\[([^\]]+)\]--> (.+)$/s)
-    const source = meta.source_entity || (legacy && named(legacy[1]))
-    const target = meta.target_entity || (legacy && named(legacy[3]))
-    if (!source?.name || !target?.name) continue
-    const edge = {
-      edge_id: item.source_id || String(item.reference),
-      source: addNode(source),
-      target: addNode(target),
-      type: meta.edge_type || legacy?.[2] || 'RELATED_TO',
-      reference: item.reference,
-      chunks: meta.source_chunk_ids || [],
+    for (const step of meta.path || [meta]) {
+      const source = step.source_entity || (legacy && named(legacy[1]))
+      const target = step.target_entity || (legacy && named(legacy[3]))
+      if (!source?.name || !target?.name) continue
+      const edgeId = step.edge_id || item.source_id || String(item.reference)
+      if (!edgeIndex.has(edgeId)) {
+        edgeIndex.set(edgeId, {
+          edge_id: edgeId, source: addNode(source), target: addNode(target),
+          type: step.edge_type || legacy?.[2] || 'RELATED_TO',
+          reference: item.reference, chunks: step.source_chunk_ids || [],
+        })
+      }
+      if (!refs.has(item.reference)) refs.set(item.reference, { edge: { ...edgeIndex.get(edgeId), reference: item.reference } })
     }
-    links.push(edge)
-    refs.set(item.reference, { edge })
   }
 
+  const links = [...edgeIndex.values()]
   const data = prepareGraph({ nodes: [...nodes.values()], links })
   const seen = new Set()
   let components = 0

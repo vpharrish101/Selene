@@ -14,6 +14,7 @@ const marks = {
   deadline: { color: nodeColors.work, shape: 'ring' },
   document: { color: nodeColors.records, shape: 'ring' },
   email: { color: nodeColors.records, shape: 'diamond' },
+  calendar: { color: nodeColors.records, shape: 'ring' },
   meeting: { color: nodeColors.records, shape: 'square' },
   topic: { color: nodeColors.context, shape: 'diamond' },
   unknown: { color: nodeColors.context, shape: 'circle' },

@@ -13,6 +13,7 @@ load_dotenv()
 setup_logging()
 logger=get_logger(__name__,service="utils")
 _llm=langchain_ollama.ChatOllama(model=Config.MODEL_NAME,
+                                 num_ctx=Config.LLM_CONTEXT,
                                  temperature=Config.LLM_TEMPERATURE,
                                   base_url=Config.BASE_URL,)
 

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from fastapi import HTTPException,Query,Request,Depends,APIRouter
-from backend.utils.pydantic_models import EntityResponse,PathResponse
+from backend.utils.pydantic_models import EntityResponse,PathResponse,EdgeType
 
 def _get_storage(request: Request):
     return request.app.state.storage
@@ -15,7 +15,8 @@ def get_full_graph(doc_id: list[str] | None = Query(default=None), storage=Depen
         raise HTTPException(status_code=503,detail="Storage not initialized")
     if doc_id:
         documents = set(doc_id)
-        return storage.graph.get_full_graph(documents, storage.metadata.get_chunk_ids_for_docs(documents))
+        with storage.index_access.read():
+            return storage.graph.get_full_graph(documents, storage.metadata.get_chunk_ids_for_docs(documents))
     return storage.graph.get_full_graph()
 
 
@@ -44,7 +45,7 @@ async def get_entity(name: str,
 @router.get("/graph/path",response_model=PathResponse)
 async def get_path(
     source: str=Query(...,description="Source entity name"),
-    target: str=Query(...,description="Target entity name"),storage=Depends(_get_storage),):
+    target: str=Query(...,description="Target entity name"),edge_type: EdgeType | None = None, storage=Depends(_get_storage),):
 
     """
     Find shortest path between two entities in the knowledge graph.
@@ -52,13 +53,5 @@ async def get_path(
     if not storage:
         raise HTTPException(status_code=503,detail="Storage not initialized")
 
-    path=storage.graph.shortest_path(source,target)
-    edges=storage.graph.get_path_edges(source,target)
-
-    return PathResponse(
-        source=source,
-        target=target,
-        path=path,
-        edges=edges,
-        exists=len(path)>0,
-    )
+    result = storage.graph.path_result(source, target, edge_type)
+    return PathResponse(source=source, target=target, **result)

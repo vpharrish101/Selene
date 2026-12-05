@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+from copy import copy
 from collections import Counter
 from heapq import nlargest
 from pathlib import Path
@@ -27,6 +28,7 @@ class VectorStore:
         self.client = chromadb.PersistentClient(path=persist_dir)
         self._lock = RLock()
         self._embedder = None
+        self.base_name = collection_name
         self._active_path = Path(persist_dir) / f"{collection_name}.active"
         active = self._active_path.read_text().strip() if self._active_path.exists() else None
         self.collection = (
@@ -35,6 +37,18 @@ class VectorStore:
             )
         )
         logger.info("vector_store_init", persist_dir=persist_dir, count=self.collection.count())
+
+    def stage_collection(self, name):
+        staged = copy(self)
+        staged.base_name = name
+        staged._active_path = self._active_path.with_name(f"{name}.active")
+        staged.collection = self.client.create_collection(name=name, metadata={"hnsw:space": "cosine"})
+        return staged
+
+    def discard_index(self, base_name, active_name):
+        if active_name in {getattr(c, "name", c) for c in self.client.list_collections()}:
+            self.client.delete_collection(name=active_name)
+        self._active_path.with_name(f"{base_name}.active").unlink(missing_ok=True)
 
     @property
     def embedder(self):
@@ -109,7 +123,9 @@ class VectorStore:
                 clean[k]=",".join(str(i) for i in v)
             elif isinstance(v,dict):
                 clean[k]=str(v)
-            elif isinstance(v,(str,int,float,bool)) or v is None:
+            elif v is None:
+                continue
+            elif isinstance(v,(str,int,float,bool)):
                 clean[k]=v
             else:
                 clean[k]=str(v)

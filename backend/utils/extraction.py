@@ -1,7 +1,7 @@
-import regex as re
 
 from backend.utils.logging import setup_logging,get_logger
-from backend.utils.pydantic_models import DocType,UnifiedDocument,EmailDoc,DocumentDoc,MeetingDoc,TicketDoc,TextChunk,GraphNode
+from backend.utils.pydantic_models import DocType,UnifiedDocument,EmailDoc,DocumentDoc,MeetingDoc,TicketDoc,TextChunk,CalendarDoc
+from uuid import NAMESPACE_URL, uuid5
 from typing import List
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
@@ -14,14 +14,14 @@ def type_detn(Data:dict)->DocType:
     Takes in a dict and returns it's document type, implicitly.
     """
     keys=set(k.lower() for k in Data.keys())
+    if "attendees" in keys and "start_time" in keys:
+        return DocType.CALENDAR
     if "sender" in keys or "recipients" in keys or "thread_id" in keys:
         return DocType.EMAIL
     if "ticket_id" in keys or ("assignee" in keys and "reporter" in keys):
         return DocType.TICKET
     if "participants" in keys or ("action_items" in keys and "decisions" in keys):
         return DocType.MEETING
-    if "attendees" in keys and "start_time" in keys:
-        return DocType.CALENDAR
     if "title" in keys or "body" in keys or "author" in keys:
         return DocType.DOCUMENT
     
@@ -68,6 +68,23 @@ def normalize(data:dict,doc_type:DocType)->UnifiedDocument:
             },
         )
     
+    elif doc_type == DocType.CALENDAR:
+        event = CalendarDoc(**data)
+        title = event.title or event.summary or "Calendar event"
+        metadata = event.model_dump(include={"attendees", "organizer", "start_time", "end_time", "location"})
+        fields = [title, f"Start: {event.start_time}"]
+        if event.end_time:
+            fields.append(f"End: {event.end_time}")
+        if event.organizer:
+            fields.append(f"Organizer: {event.organizer}")
+        if event.attendees:
+            fields.append("Attendees: " + ", ".join(event.attendees))
+        if event.location:
+            fields.append(f"Location: {event.location}")
+        fields.append(event.body or event.description)
+        return UnifiedDocument(doc_type=doc_type, title=title, author=event.organizer,
+                               timestamp=event.start_time, metadata=metadata, body="\n".join(filter(None, fields)))
+
     elif doc_type==DocType.TICKET:
         ticket=TicketDoc(**data)
         return UnifiedDocument(
@@ -107,11 +124,7 @@ def chunk_text(doc: UnifiedDocument,doc_id:str)->List[TextChunk]:
 
     def add_chunks(text,extra_meta=None):
         nonlocal idx
-        def split(text: str)->List[str]:
-            if len(text.split())<500: return [text]
-            return splitter.split_text(text)
-
-        for part in split(text):
+        for part in splitter.split_text(text):
             chunks.append(
                 TextChunk(
                     doc_id=doc_id,
@@ -132,9 +145,12 @@ def chunk_text(doc: UnifiedDocument,doc_id:str)->List[TextChunk]:
         if doc.metadata.get("follow_ups"):
             add_chunks("Follow-ups: "+"; ".join(doc.metadata["follow_ups"]),
                        {"section":"follow_ups"})
-        if doc.body:
-            add_chunks(doc.body,
-                       {"section":"body"})
+        # Older normalized records also contain these structured sections in body.
+        body = doc.body
+        for key, label in (("follow_ups", "Follow-ups"), ("action_items", "Action Items"), ("decisions", "Decisions")):
+            if doc.metadata.get(key):
+                body = body.removesuffix(label + ": " + "; ".join(doc.metadata[key])).rstrip()
+        add_chunks(body, {"section": "body"})
 
     elif doc.doc_type==DocType.EMAIL:
         add_chunks(doc.title+"\n"+doc.body,{"section":"email"})
@@ -142,6 +158,9 @@ def chunk_text(doc: UnifiedDocument,doc_id:str)->List[TextChunk]:
         add_chunks(doc.body,{"section":"description"})
     else:
         add_chunks(doc.body,{"section":"general"})
+    for chunk in chunks:
+        identity = f"selene:chunk:{doc_id}:{chunk.chunk_index}:{chunk.text}"
+        chunk.chunk_id = str(uuid5(NAMESPACE_URL, identity))
     return chunks
 
 def simple_chunk(text: str, doc_id: str, chunk_size: int = 500,
@@ -167,79 +186,3 @@ def simple_chunk(text: str, doc_id: str, chunk_size: int = 500,
         if end == len(words):
             break
     return chunks
-
-
-
-def entity_resoln(nodes:list[GraphNode])->list[GraphNode]:
-    """
-    Rule-based entity deduplication before graph insertion.
-    Merges nodes with same normalized name, combining source references.
-    Also collapses near-duplicates (like 'PCI compliance certification in progress'
-        merges into 'PCI compliance certification').
-    """
-    merged:dict[str,GraphNode]={}
-    for node in nodes:
-        key=_normalize_name(node.name)
-        if key in merged:
-            existing=merged[key]
-            existing.source_chunk_ids.extend(node.source_chunk_ids)
-            existing.source_doc_ids.extend(node.source_doc_ids)
-            existing.properties={**existing.properties,**node.properties}
-            existing.confidence=max(existing.confidence,node.confidence)
-        else:
-            merged[key]=node.model_copy(deep=True)
-
-    # Pass 2: fuzzy near-duplicate collapse
-    fuzzy_map: dict[str,str]={}
-    for exact_key in merged:
-        fk=_normalize_name_fuzzy(exact_key)
-        if fk in fuzzy_map and fuzzy_map[fk]!=exact_key:
-            canon_key=fuzzy_map[fk]
-            canon=merged[canon_key]
-            dup=merged[exact_key]
-            canon.source_chunk_ids.extend(dup.source_chunk_ids)
-            canon.source_doc_ids.extend(dup.source_doc_ids)
-            canon.properties={**canon.properties,**dup.properties}
-            canon.confidence=max(canon.confidence,dup.confidence)
-            merged[exact_key]=None   #type:ignore
-
-        else:
-            if fk in fuzzy_map:
-                existing_key=fuzzy_map[fk]
-                if len(exact_key)<len(existing_key):
-                    canon=merged[exact_key]
-                    dup=merged[existing_key]
-                    canon.source_chunk_ids.extend(dup.source_chunk_ids)
-                    canon.source_doc_ids.extend(dup.source_doc_ids)
-                    canon.confidence=max(canon.confidence,dup.confidence)
-                    merged[existing_key]=None #type:ignore
-                    fuzzy_map[fk]=exact_key
-            else:
-                fuzzy_map[fk]=exact_key
-
-    return [n for n in merged.values() if n is not None]
-
-
-def _normalize_name(name:str)->str:
-    """
-    Normalize entity name for deduplication.
-    """
-    name=name.strip().lower()
-    name=re.sub(r"\s+"," ",name)
-    for prefix in ["dr.","mr.","mrs.","ms.","prof."]:
-        if name.startswith(prefix):
-            name=name[len(prefix):].strip()
-    return name
-
-
-def _normalize_name_fuzzy(name:str)->str:
-    """
-    Aggressive normalization for near-duplicate collapsing.
-    Strips trailing qualifiers like 'in progress', 'certification', 'process'.
-    """
-    base= _normalize_name(name)
-    # Strip common trailing status/qualifier phrases
-    for suffix in [" in progress"," certification"," process"," complete"," completed"," pending"," status"," update"," review",]:
-        if base.endswith(suffix) and len(base)>len(suffix)+3:
-            base=base[:-len(suffix)].strip()
-    return base

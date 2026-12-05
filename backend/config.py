@@ -9,6 +9,9 @@ class Config:
     BASE_URL = os.getenv("BASE_URL", "http://localhost:11434")
     LLM_TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0.07"))
 
+    LLM_CONTEXT = int(os.getenv("LLM_CONTEXT", "8192"))
+    ANSWER_RESERVE = 1536
+
     # Extraction Settings 
     ETL_RETRIES = int(os.getenv("ETL_RETRIES", "2"))
     EXTRACTION_CONFIDENCE = float(os.getenv("EXTRACTION_CONFIDENCE", "0.8"))

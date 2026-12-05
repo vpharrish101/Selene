@@ -13,7 +13,7 @@ logger=get_logger(__name__,service="extraction")
 def ER_extract(chunk:TextChunk,
                retries:int=Config.ETL_RETRIES)->tuple[list[GraphNode],list[GraphEdge],list[ExtractedTriple]]:
     
-    prompt=Prompts.ENTITY_EXTRACTION.format(text=chunk.text[:8000])
+    prompt=Prompts.ENTITY_EXTRACTION.format(text=chunk.text)
     last_error = None
     for attempt in range(retries + 1):
         try:
@@ -30,6 +30,38 @@ def ER_extract(chunk:TextChunk,
     raise ModelUnavailable("Entity extraction failed after retrying.") from last_error
 
 
+# Endpoint constraints for predicates with an unambiguous role on each side.
+_ROLES = {
+    EdgeType.ASSIGNED_TO: ({NodeType.TICKET, NodeType.TASK}, {NodeType.PERSON}),
+    EdgeType.ACTION_ITEM_FOR: ({NodeType.TASK}, {NodeType.PERSON}),
+    EdgeType.REPORTED_BY: ({NodeType.TICKET}, {NodeType.PERSON}),
+    EdgeType.PARTICIPATED_IN: ({NodeType.PERSON}, {NodeType.MEETING, NodeType.CALENDAR}),
+    **{relation: ({NodeType.EMAIL}, {NodeType.PERSON})
+       for relation in (EdgeType.SENT_BY, EdgeType.SENT_TO, EdgeType.CC_TO)},
+}
+
+
+def _type_endpoints(nodes: list[GraphNode], edges: list[GraphEdge]):
+    types = {}
+    for node in nodes:
+        types.setdefault(node.name.strip().casefold(), set()).add(node.node_type)
+    for edge in edges:
+        source = types.get(edge.source.casefold(), set())
+        target = types.get(edge.target.casefold(), set())
+        if edge.edge_type in _ROLES:
+            left, right = _ROLES[edge.edge_type]
+            if source & right and target & left and not (source & left and target & right):
+                edge.source, edge.target = edge.target, edge.source
+                source, target = target, source
+            if (source and not source & left) or (target and not target & right):
+                raise ValueError(f"Incompatible endpoint types for {edge.edge_type.value}")
+            source, target = (source or left) & left, (target or right) & right
+        if len(source) == 1:
+            edge.source_type = next(iter(source))
+        if len(target) == 1:
+            edge.target_type = next(iter(target))
+
+
 def _parse_entities(parsed: dict, chunk: TextChunk):
     nodes: list[GraphNode] = []
     edges: list[GraphEdge] = []
@@ -37,7 +69,7 @@ def _parse_entities(parsed: dict, chunk: TextChunk):
 
     for entity in parsed["entities"]:
         if not isinstance(entity,dict) or "name" not in entity:
-            continue
+            raise ValueError("Extracted entity is missing its name")
         nt=_map_node_type(entity.get("type","Topic"))
         nodes.append(
             GraphNode(
@@ -51,27 +83,29 @@ def _parse_entities(parsed: dict, chunk: TextChunk):
         )
 
     for rel in parsed["relations"]:
-        if not isinstance(rel,dict):
-            continue
-        if "subject" not in rel or "object" not in rel:
-            continue
-        et=_map_edge_type(rel.get("predicate","RELATED_TO"))
+        if not isinstance(rel, dict) or "subject" not in rel or "object" not in rel:
+            raise ValueError("Extracted relation needs a subject and object")
+        predicate = str(rel.get("predicate", "RELATED_TO")).strip().upper().replace(" ", "_")
+        source, target = rel["subject"], rel["object"]
+        if predicate in {"BLOCKS", "PREREQUISITE_FOR", "DEPENDENCY_OF"}:
+            source, target = target, source
+            predicate = "DEPENDS_ON"
+        elif predicate in {"BLOCKED_BY", "IS_BLOCKED_BY", "REQUIRES"}:
+            predicate = "DEPENDS_ON"
+        et = _map_edge_type(predicate)
         conf=float(rel.get("confidence",Config.EXTRACTION_CONFIDENCE))
         edges.append(GraphEdge(
-            source=rel["subject"],
-            target=rel["object"],
+            source=source,
+            target=target,
             edge_type=et,
             source_chunk_ids=[chunk.chunk_id],
             confidence=conf,
         ))
-        triples.append(ExtractedTriple(
-            subject=rel["subject"],
-            predicate=et.value,
-            object=rel["object"],
-            confidence=conf,
-            source_chunk_id=chunk.chunk_id,
-            source_doc_id=chunk.doc_id,
-        ))
+    _type_endpoints(nodes, edges)
+    for edge in edges:
+        triples.append(ExtractedTriple(subject=edge.source, predicate=edge.edge_type.value, object=edge.target,
+                                       confidence=edge.confidence, source_chunk_id=chunk.chunk_id,
+                                       source_doc_id=chunk.doc_id))
     return nodes,edges,triples
 
 
@@ -79,25 +113,19 @@ def Action_extract(chunk:TextChunk)->list[ExtractedAction]:
     """
     Extract action items and deadlines from chunk blobs.
     """
-    prompt=Prompts.ACTION_EXTRACTION.format(text=chunk.text[:8000])
-    ans = run_llm(prompt, required=True, cache=False)
-    parsed = extract_json(ans)
-    if not isinstance(parsed, dict) or not isinstance(parsed.get("actions"), list):
-        raise ModelUnavailable("The language model returned invalid action data.")
-    actions=[]
-    for act in parsed.get("actions",[]):
-        if not isinstance(act,dict) or "action" not in act:
-            logger.warning("No actions found",chunk_id=chunk.chunk_id)
-            continue
-        actions.append(
-            ExtractedAction(
-                action=act["action"],
-                assignee=act.get("assignee"),
-                deadline=act.get("deadline"),
-                source_chunk_id=chunk.chunk_id,
-            )
-        )
-    return actions
+    prompt=Prompts.ACTION_EXTRACTION.format(text=chunk.text)
+    last_error = None
+    for attempt in range(Config.ETL_RETRIES + 1):
+        try:
+            parsed = extract_json(run_llm(prompt, required=True, cache=False))
+            if not isinstance(parsed, dict) or not isinstance(parsed.get("actions"), list):
+                raise ValueError("Expected an actions list")
+            return [ExtractedAction.model_validate({**act, "source_chunk_id": chunk.chunk_id})
+                    for act in parsed["actions"]]
+        except (ModelUnavailable, TypeError, ValueError) as exc:
+            last_error = exc
+            logger.warning("action_extraction_failed", attempt=attempt + 1, chunk_id=chunk.chunk_id)
+    raise ModelUnavailable("Action extraction failed after retrying.") from last_error
 
 
 def SR_extract(doc:UnifiedDocument)->tuple[list[GraphNode],list[GraphEdge]]:
@@ -119,8 +147,8 @@ def SR_extract(doc:UnifiedDocument)->tuple[list[GraphNode],list[GraphEdge]]:
             nodes.append(GraphNode(name=meta["sender"],
                                     node_type=NodeType.PERSON,
                                     source_doc_ids=[doc.doc_id]))
-            edges.append(GraphEdge(source=meta["sender"],
-                                    target=email_name,
+            edges.append(GraphEdge(source=email_name,
+                                    target=meta["sender"],
                                     edge_type=EdgeType.SENT_BY,
                                     source_chunk_ids=[],
                                     confidence=1.0))
@@ -145,12 +173,13 @@ def SR_extract(doc:UnifiedDocument)->tuple[list[GraphNode],list[GraphEdge]]:
                                     edge_type=EdgeType.CC_TO, 
                                     confidence=1.0))
             
-    elif doc.doc_type==DocType.MEETING:
+    elif doc.doc_type in (DocType.MEETING, DocType.CALENDAR):
         nodes.append(GraphNode(name=doc.title or doc.doc_id,
-                                node_type=NodeType.MEETING,
+                                node_type=NodeType.CALENDAR if doc.doc_type == DocType.CALENDAR else NodeType.MEETING,
+                                properties={k: meta[k] for k in ("start_time", "end_time", "location", "organizer") if meta.get(k)},
                                 source_doc_ids=[doc.doc_id]))
         meeting_name=doc.title or doc.doc_id
-        for p in meta.get("participants",[]):
+        for p in meta.get("attendees", meta.get("participants", [])):
             nodes.append(GraphNode(name=p,
                                     node_type=NodeType.PERSON,
                                     source_doc_ids=[doc.doc_id]))
@@ -172,8 +201,8 @@ def SR_extract(doc:UnifiedDocument)->tuple[list[GraphNode],list[GraphEdge]]:
             nodes.append(GraphNode(name=meta["reporter"], 
                                     node_type=NodeType.PERSON,
                                     source_doc_ids=[doc.doc_id]))
-            edges.append(GraphEdge(source=meta["reporter"], 
-                                    target=ticket_name,
+            edges.append(GraphEdge(source=ticket_name,
+                                    target=meta["reporter"],
                                     edge_type=EdgeType.REPORTED_BY, 
                                     confidence=1.0))
             
@@ -210,6 +239,7 @@ def SR_extract(doc:UnifiedDocument)->tuple[list[GraphNode],list[GraphEdge]]:
                                    edge_type=EdgeType.OWNS, 
                                    confidence=1.0))
 
+    _type_endpoints(nodes, edges)
     return nodes,edges
     
 
@@ -230,31 +260,9 @@ def ETL_main(doc:UnifiedDocument,
     nodes.extend(struct_nodes)
     edges.extend(struct_edges)
 
-    # 1.5 Global Context Generation
-    doc_summary = ""
-    if doc.body and len(doc.body.strip()) > 50:
-        doc_summary = run_llm("Summarize the key entities, people, and structure in one short paragraph:\n\n" + doc.body[:4000])
-
-    # 2. Sematic E/N extraction (Grouped & Filtered)
-    valid_chunks = [c for c in chunks if len(c.text.strip()) >= 50]
-    grouped_chunks = []
-    
-    for i in range(0, len(valid_chunks), 3):
-        group = valid_chunks[i:i+3]
-        combined_text = "\n---\n".join([c.text for c in group])
-        if doc_summary:
-            combined_text=f"GLOBAL CONTEXT SUMMARY:\n{doc_summary}\n\nLOCAL CHUNK TEXT:\n{combined_text}"
-        
-        proxy_chunk=TextChunk(
-            doc_id=doc.doc_id,
-            text=combined_text,
-            chunk_index=group[0].chunk_index,
-            chunk_id=group[0].chunk_id,
-            metadata=group[0].metadata
-        )
-        grouped_chunks.append(proxy_chunk)
-
-    for chunk in grouped_chunks:
+    for chunk in chunks:
+        if not chunk.text.strip():
+            continue
         s_node,s_edge,s_triple=ER_extract(chunk)
         s_action=Action_extract(chunk)
 
@@ -264,44 +272,24 @@ def ETL_main(doc:UnifiedDocument,
         actions.extend(s_action)
 
         for action in s_action:
+            task = GraphNode(name=action.action, node_type=NodeType.TASK,
+                             properties={"deadline": action.deadline} if action.deadline else {},
+                             source_chunk_ids=[chunk.chunk_id], source_doc_ids=[doc.doc_id])
+            nodes.append(task)
             if action.assignee:
-                nodes.append(GraphNode(
-                    name=action.assignee,
-                    node_type=NodeType.PERSON,
-                    source_chunk_ids=[chunk.chunk_id], 
-                    source_doc_ids=[chunk.doc_id],
-                ))
-                task_name=action.action[:60]
-                nodes.append(GraphNode(
-                    name=task_name, 
-                    node_type=NodeType.TASK,
-                    properties={"deadline":action.deadline},
-                    source_chunk_ids=[chunk.chunk_id], 
-                    source_doc_ids=[chunk.doc_id],
-                ))
-                edges.append(GraphEdge(
-                    source=task_name, 
-                    target=action.assignee,
-                    edge_type=EdgeType.ACTION_ITEM_FOR,
-                    source_chunk_ids=[chunk.chunk_id], 
-                    confidence=0.85,
-                ))
-                if action.deadline:
-                    dl_name=f"Deadline:{action.deadline}"
-                    nodes.append(GraphNode(
-                        name=dl_name, 
-                        node_type=NodeType.DEADLINE,
-                        properties={"date":action.deadline},
-                        source_chunk_ids=[chunk.chunk_id], 
-                        source_doc_ids=[chunk.doc_id],
-                    ))
-                    edges.append(GraphEdge(
-                        source=task_name, 
-                        target=dl_name,
-                        edge_type=EdgeType.DUE_ON,
-                        source_chunk_ids=[chunk.chunk_id], 
-                        confidence=0.9,
-                    ))
+                nodes.append(GraphNode(name=action.assignee, node_type=NodeType.PERSON,
+                                       source_chunk_ids=[chunk.chunk_id], source_doc_ids=[doc.doc_id]))
+                edges.append(GraphEdge(source=task.name, source_type=NodeType.TASK,
+                                       target=action.assignee, target_type=NodeType.PERSON,
+                                       edge_type=EdgeType.ACTION_ITEM_FOR, source_chunk_ids=[chunk.chunk_id]))
+            if action.deadline:
+                deadline = f"Deadline:{action.deadline}"
+                nodes.append(GraphNode(name=deadline, node_type=NodeType.DEADLINE,
+                                       properties={"date": action.deadline},
+                                       source_chunk_ids=[chunk.chunk_id], source_doc_ids=[doc.doc_id]))
+                edges.append(GraphEdge(source=task.name, source_type=NodeType.TASK,
+                                       target=deadline, target_type=NodeType.DEADLINE,
+                                       edge_type=EdgeType.DUE_ON, source_chunk_ids=[chunk.chunk_id]))
     elapsed=time.time()-t0
     logger.info("Pipeline extracted", 
                 doc_id=doc.doc_id,

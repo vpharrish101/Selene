@@ -16,12 +16,13 @@ Return ONLY valid JSON in this exact format:
 Available predicates (USE EXACTLY — direction matters):
   Person → LEADS → Project/Team        ("Alice leads the backend team")
   Person → RESPONSIBLE_FOR → Task       ("Frank is responsible for PCI cert")
-  Person → ASSIGNED_TO → Task/Ticket    ("Bob is assigned to ATLAS-101")
+  Ticket/Task → ASSIGNED_TO → Person    ("ATLAS-101 is assigned to Bob")
   Person → OWNS → Project/Document      ("Grace owns the migration plan")
   Task   → DEPENDS_ON → Task            ("sandbox testing depends on PCI cert")
   Entity → PART_OF → Entity             ("API Gateway is part of Project Atlas")
   Entity → RELATED_TO → Entity          (fallback for any other relationship)
-  Person → SENT_TO → Person             (emails)
+  Email → SENT_TO / SENT_BY / CC_TO → Person
+  Ticket → REPORTED_BY → Person
   Person → PARTICIPATED_IN → Meeting
   Entity → MENTIONED_IN → Document
   Task   → DUE_ON → Deadline
@@ -31,10 +32,12 @@ Available predicates (USE EXACTLY — direction matters):
 
 Critical rules:
 - DIRECTION MATTERS: "Alice leads Project Atlas" → subject=Alice, predicate=LEADS, object=Project Atlas
+- If A blocks B, output B DEPENDS_ON A. Each dependency points toward its prerequisite.
 - Use RESPONSIBLE_FOR when someone owns or is accountable for a task/workstream
 - Use LEADS when someone leads a team/project/initiative
 - Use OWNS when someone authored or is the owner of a document/artifact
 - Extract CONCISE entity names — prefer "PCI compliance" over "PCI compliance certification in progress"
+- Record explicit alternative names or acronyms in properties.aliases as a list of strings.
 - Do NOT duplicate the same entity with different wordings
 - Identify people, organizations, projects, topics, tasks, deadlines
 - Set confidence between 0.5 and 1.0
@@ -94,7 +97,7 @@ Rules:
 - Cite the numbered evidence items using their exact numbers, such as [1] or [3].
 - If the evidence is insufficient, say so clearly
 - Be concise but thorough
-- Include a confidence level (high/medium/low) at the end
+- Cite every factual claim. Do not estimate your own confidence.
 
 ANSWER:"""
 

@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 from fastapi import HTTPException,Query,Request,Depends,APIRouter
-from backend.graph.nodes import query_classfn
-from backend.graph.retrieval import retrieve_graph,retrieve_vector,merge_evidence
+from backend.graph.pipeline import retrieval_pipeline
 
 def _get_storage(request: Request):
     return request.app.state.storage
@@ -10,8 +9,8 @@ def _get_storage(request: Request):
 router=APIRouter()
 
 @router.get("/debug/retrieval")
-async def debug_retrieval(q:str=Query(...,description="Debug query"),
-                          storage=Depends(_get_storage)):
+def debug_retrieval(q:str=Query(...,description="Debug query"),
+                          max_results: int = Query(10, ge=1, le=50), storage=Depends(_get_storage)):
     """
     Debug endpoint showing raw retrieval results from all strategies.
     """
@@ -19,14 +18,14 @@ async def debug_retrieval(q:str=Query(...,description="Debug query"),
     if not storage:
         raise HTTPException(status_code=503,detail="Storage not initialized")
 
-    route=query_classfn(q)
-    graph_results=retrieve_graph(q,storage)
-    vector_results=retrieve_vector(q,storage)
-    merged=merge_evidence(graph_results,vector_results)
+    state = retrieval_pipeline.invoke({"question": q, "storage": storage, "max_results": max_results})
+    graph_results = state["graph_evidence"]
+    vector_results = state["vector_evidence"]
+    merged = state["merged_evidence"]
 
     return {
         "query": q,
-        "classified_route": route.value,
+        "classified_route": state["route"],
         "graph_results": [e.model_dump() for e in graph_results],
         "vector_results": [e.model_dump() for e in vector_results],
         "merged_results": [e.model_dump() for e in merged],

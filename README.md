@@ -27,10 +27,8 @@ The reason I engineered this hybrid retrieval architecture: -
   2. The knowledge graph encodes relational structure (e.g., ownership, dependencies, participation), allowing deterministic reasoning
      over how entities are connected.
   3. The vector store captures semantic context from text using embeddings, enabling retrieval based on meaning rather than exact matches.
-  4. The query routing layer (LangGraph) classifies each query and dynamically selects the optimal retrieval strategy (graph-first,
-     vector-first, or hybrid), improving both accuracy and efficiency.
-  5. The fusion layer uses Reciprocal Rank Fusion (RRF) to combine graph-based and semantic results into a single ranked evidence set
-     without requiring a learned ranking model.
+  4. LangGraph classifies each question and gives graph evidence, document passages, or both priority in the answer context.
+  5. Fusion ranks evidence within each source and allocates slots by query intent. A connected graph path occupies one slot.
   6. The answer generation step uses the LLM over retrieved evidence, producing grounded responses with explicit citations and confidence signals.
   7. The result is a unified reasoning system where structure (graph), semantics (vector), and extracted knowledge (LLM) are jointly
      leveraged to answer complex, multi-hop queries.
@@ -57,7 +55,7 @@ The reason I engineered this hybrid retrieval architecture: -
   Encodes workflows, tasks, deadlines, and dependencies directly into the graph structure (NetworkX), enabling queries around blockers, ownership, and risk.
 
 - **Query-Aware Retrieval Routing (Graph-First Bias)**  
-  Uses LangGraph (StateGraph) to classify queries and dynamically route execution (graph-first, vector-first, hybrid) based on intent.
+  Uses LangGraph to classify queries and allocate evidence slots to graph paths and document passages according to intent.
 
 - **Modality-Agnostic Evidence Normalization**  
   Normalizes graph edges and vector-retrieved chunks into a unified `RetrievedEvidence` schema (Pydantic), enabling cross-modal comparison.
@@ -92,14 +90,15 @@ Use **Ask** for questions and citations. Add files or paste source text on **Ing
 ## API Endpoints: -
 
 - `GET /health` - Backend health check
-- `POST /ingest` - Ingest raw documents (emails, tickets, meetings, text)
+- `POST /ingest` - Ingest raw documents (emails, tickets, meetings, calendar events, text)
 - `POST /query` - Hybrid graph + vector query (main RAG endpoint)
 - `GET /search?q=query` - Semantic / lexical / hybrid search over indexed data
 - `GET /graph/data` - Retrieve the library graph, optionally scoped to the supplied documents via repeated `doc_id` query parameters
 - `GET /graph/entity/{name}` - Retrieve entity details and its relationships
-- `GET /graph/path?source=A&target=B` - Find shortest path between two entities
+- `GET /graph/path?source=A&target=B` - Find a directed shortest path by name or graph ID. Add `edge_type=DEPENDS_ON` to follow dependencies.
 - `GET /debug/retrieval?q=query` - Inspect raw graph + vector retrieval outputs
 - `GET /debug/graph?entity=name&hops=2` - View multi-hop graph neighborhood
+- `POST /reindex?scope=all` - Rebuild chunks, embeddings, and graph relationships from stored documents. The default `POST /reindex` refreshes embeddings only.
 - `GET /stats` - System stats (documents, nodes, edges, chunks)
 
 <br>
@@ -178,7 +177,19 @@ npm run dev -- --host 0.0.0.0 --port 5000
 
 Run one backend worker per storage directory. Ingestion and reindexing serialize writes within that worker. Retrying an identical normalized document reuses its document and chunk IDs.
 
-Run the regression suite from the repository root with `python -m unittest discover -s tests`. It uses temporary Chroma storage and stubbed model calls.
+### Upgrade an existing library
+
+After updating the backend and frontend, run the following once to rebuild the library with per-chunk extraction and corrected relationship directions. Keep Ollama running for the rebuild.
+
+```bash
+curl -f -X POST 'http://localhost:8000/reindex?scope=all'
+```
+
+The rebuild stages replacement indexes while the current library serves queries. It needs temporary disk space for both copies. If extraction fails, correct the model connection and retry. Older calendar records may lack attendees and times because earlier versions discarded those fields. Reimport the original calendar files to index that information.
+
+`LLM_CONTEXT` sets Ollama's context window and defaults to 8192. Ask returns the passages and complete paths included in the answer prompt. Citations identify the entries referenced by the answer. A second model pass checks the claims against those entries. The `verification_status` field reports the result. The legacy numeric `confidence` field is 1 for a verified answer and 0 otherwise.
+
+Run the regression suite from the repository root with `python -m unittest discover -s tests`. It uses temporary Chroma storage and stubbed model calls. Set `SELENE_TEST_MONGO_URI` to also exercise full rebuild, rollback, and restart against a disposable Mongo database.
 
 ## License
 [MIT License](LICENSE) (Placeholder)

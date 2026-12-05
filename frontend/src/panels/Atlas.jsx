@@ -31,10 +31,9 @@ export default function Atlas({ visible, ids, startEntity, revision, openIngest,
   const matches = useMemo(() => nodes?.filter(node => (!filter || node.type === filter) && (!search.trim() || node.name.toLowerCase().includes(search.trim().toLowerCase()))) || [], [nodes, filter, search])
   const matchIds = useMemo(() => filter || search.trim() ? new Set(matches.map(node => node.id)) : null, [matches, filter, search])
   const pathIds = useMemo(() => {
-    const keys = new Map(nodes?.map(node => [node.name, node.id]) || [])
-    const steps = routeResult?.path || []
-    return new Set(steps.slice(1).map((name, i) => JSON.stringify([keys.get(steps[i]), keys.get(name)])))
-  }, [routeResult, nodes])
+    const steps = routeResult?.path_ids || []
+    return new Set(steps.slice(1).map((id, i) => JSON.stringify([steps[i], id])))
+  }, [routeResult])
 
   const active = data?.index.get(selected)
   const connections = active ? data.links.filter(link => endpoint(link.source) === active.id || endpoint(link.target) === active.id) : []
@@ -63,7 +62,7 @@ export default function Atlas({ visible, ids, startEntity, revision, openIngest,
           const seen = new Set([origin])
           for (const nodes of queue) {
             const tail = nodes.at(-1)
-            if (tail === id) { path = { exists: true, path: nodes.map(item => data.index.get(item).name) }; break }
+            if (tail === id) { path = { exists: true, path_ids: nodes, path: nodes.map(item => data.index.get(item).name) }; break }
             for (const edge of data.links) {
               const source = endpoint(edge.source), target = endpoint(edge.target)
               if (source === tail && !seen.has(target)) { seen.add(target); queue.push([...nodes, target]) }
@@ -71,7 +70,7 @@ export default function Atlas({ visible, ids, startEntity, revision, openIngest,
           }
           path ??= { exists: false, path: [] }
         } else {
-          path = await callApi('/graph/path', 'GET', null, { source: data.index.get(origin).name, target: data.index.get(id).name }, abort.signal)
+          path = await callApi('/graph/path', 'GET', null, { source: origin, target: id }, abort.signal)
         }
         if (!abort.signal.aborted) setRouteResult(path)
       } catch (failure) {

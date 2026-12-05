@@ -10,6 +10,7 @@ services:
       GRAPHRAG_STORAGE_DIR: /app/storage
       MLFLOW_TRACKING_URI: sqlite:////app/storage/mlflow.db
       HF_HOME: /app/storage/huggingface
+      LLM_CONTEXT: ${LLM_CONTEXT:-8192}
       MODEL_NAME: ${MODEL_NAME:-qwen2.5:7b-instruct}
       BASE_URL: ${BASE_URL:-http://host.docker.internal:11434}
     depends_on:

@@ -2,8 +2,10 @@ import uuid
 from datetime import datetime
 
 from enum import Enum
-from typing import Optional,Any,TypedDict
-from pydantic import BaseModel,Field
+from typing import Annotated,Literal,Optional,Any,TypedDict
+from pydantic import BaseModel,Field,StringConstraints
+
+EntityName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 def _uid()->str:
     return str(uuid.uuid4())
@@ -22,6 +24,7 @@ class DocType(str,Enum):
 
 
 class NodeType(str,Enum):
+    CALENDAR="Calendar"
     PERSON="Person"
     ORGANIZATION="Organization"
     PROJECT="Project"
@@ -108,6 +111,17 @@ class MeetingDoc(BaseModel):
     action_items: list[str]=[]
     follow_ups: list[str]=[]
 
+class CalendarDoc(BaseModel):
+    title: str = ""
+    summary: str = ""
+    body: str = ""
+    description: str = ""
+    attendees: list[str] = []
+    organizer: Optional[str] = None
+    start_time: str
+    end_time: Optional[str] = None
+    location: Optional[str] = None
+
 class TicketDoc(BaseModel):
     ticket_id: Optional[str]=None
     reporter: Optional[str]=None
@@ -147,22 +161,24 @@ class TextChunk(BaseModel):
 # ──────────────────────────────────────────────
 class GraphNode(BaseModel):
     node_id: str=Field(default_factory=_uid)
-    name: str
+    name: EntityName
     node_type: NodeType
     properties: dict[str,Any]=Field(default_factory=dict)
     source_chunk_ids: list[str]=Field(default_factory=list)
     source_doc_ids: list[str]=Field(default_factory=list)
-    confidence: float=1.0
+    confidence: float=Field(default=1.0, ge=0, le=1)
 
 class GraphEdge(BaseModel):
     edge_id: str=Field(default_factory=_uid)
-    source: str          
-    target: str         
+    source_type: Optional[NodeType] = None
+    target_type: Optional[NodeType] = None
+    source: EntityName
+    target: EntityName
     edge_type: EdgeType
     properties: dict[str,Any]=Field(default_factory=dict)
     source_chunk_ids: list[str]=Field(default_factory=list)
     source_doc_ids: list[str] = Field(default_factory=list)
-    confidence: float=1.0
+    confidence: float=Field(default=1.0, ge=0, le=1)
 
 # ──────────────────────────────────────────────
 # Extraction Models
@@ -177,7 +193,7 @@ class ExtractedTriple(BaseModel):
     source_doc_id: Optional[str]=None
 
 class ExtractedAction(BaseModel):
-    action: str
+    action: EntityName
     assignee: Optional[str]=None
     deadline: Optional[str]=None
     source_chunk_id: Optional[str]=None
@@ -234,7 +250,8 @@ class QueryRequest(BaseModel):
 
 class QueryResponse(BaseModel):
     answer: str
-    confidence: float=0.0
+    verification_status: Literal["verified", "unverified", "insufficient_evidence"] = "unverified"
+    confidence: float = Field(default=0.0, description="Binary claim-verification signal, not a probability.")
     citations: list[dict[str,Any]]=[]
     evidence: list[RetrievedEvidence]=[]
     debug: Optional[RetrievalDebug]=None
@@ -249,6 +266,7 @@ class EntityResponse(BaseModel):
 class PathResponse(BaseModel):
     source: str
     target: str
+    path_ids: list[str]=[]
     path: list[str]=[]
     edges: list[dict[str,Any]]=[]
     exists: bool=False
