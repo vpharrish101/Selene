@@ -42,6 +42,8 @@ The reason I engineered this hybrid retrieval architecture: -
 
 ## UI Snips: -
 ### 1. Constructed Knowledge Graph: -
+
+What we're seeing in the screen? This is the knowledge graph of a bunch of documents. Say you have a 100 different documents (emails, pdf's, etc). This 'knowledge graph' is the representation of how entities (places, people, etc) are connected to each other via relations (V is connected to Judy as friends, like that) 
 <img width="1920" height="1051" alt="image" src="https://github.com/user-attachments/assets/adf16630-a0e1-4b79-a6c1-a2e5b50067ed" />
 
 <img width="1920" height="1011" alt="image" src="https://github.com/user-attachments/assets/c42fb3d6-c238-44ae-8862-9975ee58166a" />
